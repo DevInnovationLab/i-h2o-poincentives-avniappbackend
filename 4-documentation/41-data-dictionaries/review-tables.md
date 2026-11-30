@@ -108,3 +108,19 @@ dates.
 | `Review date` | India date of the current decision. |
 | `Payment processed?` | `Yes` once marked processed (only possible after approval), else `No`. |
 | `Remarks/Issues` | The reason recorded with the current decision. |
+
+## Review logs exported from Avni approvals
+
+Reviewers also approve and reject surveys directly in the Avni app.
+`python3 Main.py logs [--village V ...]` turns those decisions into the team's
+logs (`avni_pipeline/review_logs.py`). It reads the clean tables plus the
+`approval_statuses` list in a raw snapshot, which `Main.py tables` has saved
+since approvals were added to the pull. It writes
+`121-clean/review_logs/<name>_<as-of YYYYMMDD>.csv`, which is derived data and
+is rebuilt from Avni on each run. The files do not go in `123-reviews/`.
+
+| File | Grain | Notes |
+|---|---|---|
+| `submission_log_*.csv` | one row per pump per cycle | Same cycles as the review app. The first 12 columns follow the team's "Submission Log" tab, minus `pump_ref`, which has no stable source. `review_status` is the current Avni status of the cycle's survey(s): `pending` / `approved` / `rejected`, blank if nothing was submitted, or `no_approval_record`. `review_date` is the India date of the decision. `reviewed_by` is the login that made it. |
+| `followup_log_*.csv` | one row per issue | Columns follow the team's "Follow-up Log" tab. The issue types are: `No submission` (missed cycle, flagged the day after its window closed), `Incorrect submission` (survey currently Rejected), `Payment issue` / `Technical / login issue` / `Grievance` (forms submitted in Avni). The call columns are left blank and `Status` is `Open`. `issue_key` stays the same from one export to the next, so notes can be carried over. |
+| `approval_log_*.csv` | one row per approval action | The full history, oldest first. `actioned_by` is the record's creator: the submitter for `pending`, the reviewer otherwise. |

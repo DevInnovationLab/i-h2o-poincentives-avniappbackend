@@ -23,6 +23,7 @@ documentation lives in `4-documentation/41-data-dictionaries/`.
 | `observations_long.csv` | one row per (encounter, concept) — the tidy EAV backbone |
 | `operators.csv` | one row per submitting user, derived from encounter audit fields |
 | `media/` | one file per localised field photo, plus a manifest joining S3 URL to local path |
+| `review_logs/` | `submission_log_<date>.csv` (one row per pump cycle), `followup_log_<date>.csv` (one row per issue), `approval_log_<date>.csv` (one row per Avni approval action); written by `Main.py logs`, not by the table build |
 
 `encounters_wide.csv` is written only when the pipeline is run with
 `--big-table`: one row per encounter with every fact table joined on. It is a
