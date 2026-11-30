@@ -18,6 +18,8 @@ it; the decision stays in the log, and the app reports how many are detached.
 |---|---|---|
 | `review_log.csv` | one row per decision event | **Append-only.** The system of record. A changed mind is a new row, never an edit. |
 | `review_status.csv` | the review sheet: one row per pump per 5-day cycle | **Rebuilt on every decision** from the log plus `121-clean/`. The file to open in Excel or import into Google Sheets. Safe to delete; it is regenerated. |
+| `image_labels.csv` | one row per photo-labelling event | **Append-only**, like the review log. The current label of a photo is its latest row; an empty label clears it. |
+| `label_options.json` | the label choices offered per photo | **Optional, hand-written.** Without it the app offers its default labels. See `avni_pipeline/image_labels.py`. |
 
 Column-level documentation lives in
 `4-documentation/41-data-dictionaries/review-tables.md`.
@@ -47,6 +49,6 @@ turns, and check for conflict copies in this folder if a decision seems lost.
 
 ## Privacy
 
-Both files carry village names, pump labels, operator usernames and reviewer
+All of these files carry village names, pump labels, operator usernames and reviewer
 free text. Like everything under `1-data/`, they are gitignored and must never
 be committed.

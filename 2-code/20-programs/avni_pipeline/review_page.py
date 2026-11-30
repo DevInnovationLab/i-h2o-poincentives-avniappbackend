@@ -7,13 +7,15 @@ dependency-free -- no CDN, no build step -- but unlike report.py it embeds no
 data: the page fetches everything from the local server at load time, so the
 template itself is safe to keep in the repository.
 
-The page talks to three endpoints:
+The page talks to these endpoints:
 
     GET  /api/state      review periods, items (one per pump cycle, plus other
-                         forms), current review state
+                         forms), current review state, photo labels and options
     POST /api/review     {item_id, decision, reason, reviewer}; decision is
                          approved | rejected | pending | payment_processed |
                          payment_not_processed
+    POST /api/label      {media_file, label, reviewer}; an empty label clears it
+    POST /api/google-export  {folder}; returns {url} or {login_url} to sign in
     GET  /media/<file>   a localised field photo
 """
 
@@ -94,8 +96,22 @@ h4.other { font-size: 12px; color: var(--muted); text-transform: uppercase; lett
 .answers td.q { color: var(--muted); width: 55%; padding-right: 14px; font-size: 13px; }
 .answers p { margin: 0; }
 .photos { display: flex; flex-wrap: wrap; gap: 6px; }
-.photos img { width: 120px; height: 120px; object-fit: cover; border-radius: 6px;
-  border: 1px solid var(--line); background: var(--chip); }
+.photos img { width: 140px; height: 140px; object-fit: cover; border-radius: 6px;
+  border: 1px solid var(--line); background: var(--chip); display: block; }
+.photo { width: 140px; margin: 0 6px 8px 0; }
+.photo fieldset { border: 0; margin: 4px 0 0; padding: 0; font-size: 12px; }
+.photo fieldset label { display: flex; gap: 4px; align-items: flex-start; padding: 1px 0; cursor: pointer; }
+.photo fieldset input { margin: 2px 0 0; }
+.photo .who { color: var(--muted); font-size: 11px; }
+.photo .stale { color: var(--warn); font-size: 11px; }
+.photo.labelled img { border-color: var(--ok); }
+.photo .lerr { color: var(--bad); font-size: 11px; }
+.export { display: flex; gap: 6px; align-items: center; font-size: 13px; }
+.export input { width: 230px; }
+.export button { border: 1px solid var(--accent); background: var(--accent); color: #fff;
+  border-radius: 6px; padding: 5px 10px; cursor: pointer; }
+.export button:disabled { opacity: .5; cursor: default; }
+.export-msg { font-size: 12px; color: var(--muted); }
 .missing { color: var(--muted); font-size: 12px; font-style: italic; }
 .decide { padding: 12px 16px; display: flex; flex-direction: column; gap: 8px; }
 .decide textarea { width: 100%; min-height: 64px; resize: vertical; }
@@ -121,6 +137,7 @@ footer { color: var(--muted); font-size: 12px; margin-top: 28px; }
   font-size: 13px; margin-bottom: 12px; }
 .notice:empty { display: none; }
 code { font-size: 12px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 </style>
 </head>
 <body>
@@ -132,6 +149,11 @@ code { font-size: 12px; }
   <div class="spacer"></div>
   <label class="reviewer">Reviewer <input type="text" id="reviewer" placeholder="your name" size="16"></label>
   <a href="/export/review_status.csv" download>Download status CSV</a>
+  <div class="export" id="export">
+    <input type="text" id="gfolder" title="Folder in your Google Drive" placeholder="My Drive/…">
+    <button id="gexport">Export to Google Sheets</button>
+    <span class="export-msg" id="gmsg"></span>
+  </div>
 </header>
 <main>
   <div class="notice" id="orphans"></div>
@@ -228,6 +250,13 @@ async function load() {
     `review log no longer match${n == 1 ? "es" : ""} any cycle or form in this data (a re-pull moved the ` +
     `cycle's due date). Their decisions are kept in the log but not shown here.` : "";
   sel.onchange = () => { period = sel.value; writeHash(); render(); };
+  const g = STATE.google, gf = document.getElementById("gfolder");
+  gf.value = store("review.gfolder") || g.folder;
+  document.getElementById("gexport").onclick = exportToGoogle;
+  if (!g.configured) {
+    document.getElementById("gexport").disabled = true;
+    document.getElementById("gmsg").textContent = "Google export not set up (see .env.example)";
+  }
   render();
 }
 
@@ -261,13 +290,72 @@ function answersHtml(sub) {
   if (!sub.answers.length) return `<p class="missing">No answers recorded.</p>`;
   return "<table>" + sub.answers.map(a => {
     let val = a.values.map(esc).join(", ");
-    if (a.photos.length) val += `<div class="photos">` + a.photos.map(f =>
-      `<a href="/media/${encodeURIComponent(f)}" target="_blank" rel="noopener">` +
-      `<img loading="lazy" src="/media/${encodeURIComponent(f)}" alt=""></a>`).join("") + `</div>`;
+    if (a.photos.length) val += `<div class="photos">` +
+      a.photos.map(f => photoHtml(f, a.question)).join("") + `</div>`;
     if (a.photos_missing) val += `<div class="missing">${a.photos_missing} photo(s) not available ` +
       `(not downloaded, or missing from the bucket)</div>`;
     return `<tr><td class="q">${esc(a.question)}</td><td>${val}</td></tr>`;
   }).join("") + "</table>";
+}
+
+function optionsFor(question) {
+  const cfg = STATE.label_options, q = (question || "").toLowerCase();
+  for (const [key, opts] of Object.entries(cfg.by_question || {}))
+    if (q.includes(key.toLowerCase())) return opts;
+  return cfg.default;
+}
+
+function photoHtml(file, question) {
+  const cur = STATE.labels[file];
+  const opts = optionsFor(question);
+  const name = "lbl-" + file;
+  const offered = !cur || opts.some(o => o.value === cur.label);
+  const radios = opts.map(o => `<label><input type="radio" name="${esc(name)}" value="${esc(o.value)}"` +
+      `${cur && cur.label === o.value ? " checked" : ""}> <span>${esc(o.label || o.value)}</span></label>`).join("");
+  const who = cur ? `<div class="who">${esc(cur.reviewer)}, ${esc(fmt(cur.recorded_at))} ` +
+      `<button class="link" data-clear="${esc(file)}">clear</button></div>` : "";
+  const stale = offered ? "" : `<div class="stale">Labelled “${esc(cur.label)}”, no longer an option</div>`;
+  return `<div class="photo${cur ? " labelled" : ""}" data-file="${esc(file)}">` +
+    `<a href="/media/${encodeURIComponent(file)}" target="_blank" rel="noopener">` +
+    `<img loading="lazy" src="/media/${encodeURIComponent(file)}" alt=""></a>` +
+    `<fieldset><legend class="sr-only"></legend>${radios}</fieldset>${stale}${who}<div class="lerr"></div></div>`;
+}
+
+async function label(file, value, box) {
+  const err = box.querySelector(".lerr");
+  const reviewer = document.getElementById("reviewer").value.trim();
+  err.textContent = "";
+  if (!reviewer) { err.textContent = "Enter your name as reviewer first."; render(); return; }
+  try {
+    const r = await fetch("/api/label", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({media_file: file, label: value, reviewer})});
+    const body = await r.json();
+    if (!r.ok) throw new Error(body.error || r.statusText);
+    if (body.label) STATE.labels[file] = body.label; else delete STATE.labels[file];
+    render();
+  } catch (e) {
+    render();
+    const again = document.querySelector(`.photo[data-file="${CSS.escape(file)}"] .lerr`);
+    if (again) again.textContent = "Not saved: " + e.message;
+  }
+}
+
+async function exportToGoogle() {
+  const btn = document.getElementById("gexport"), msg = document.getElementById("gmsg");
+  const folder = document.getElementById("gfolder").value.trim();
+  store("review.gfolder", folder);
+  btn.disabled = true; msg.textContent = "Exporting…";
+  try {
+    const r = await fetch("/api/google-export", {method: "POST",
+      headers: {"Content-Type": "application/json"}, body: JSON.stringify({folder})});
+    const body = await r.json();
+    if (!r.ok) throw new Error(body.error || r.statusText);
+    if (body.login_url) { location.href = body.login_url; return; }   // sign in, then Google returns here
+    msg.innerHTML = `Exported: <a href="${esc(body.url)}" target="_blank" rel="noopener">open sheet</a>`;
+  } catch (e) {
+    msg.textContent = "Export failed: " + e.message;
+  }
+  btn.disabled = false;
 }
 
 function timingBadge(it) {
@@ -375,6 +463,10 @@ function render() {
   }).join("");
   document.getElementById("list").innerHTML = html || `<div class="empty">Pick a village above.</div>`;
   document.querySelectorAll(".card button[data-d]").forEach(b => b.onclick = () => decide(b));
+  document.querySelectorAll(".photo input[type=radio]").forEach(i => i.onchange = () =>
+    label(i.closest(".photo").dataset.file, i.value, i.closest(".photo")));
+  document.querySelectorAll(".photo button[data-clear]").forEach(b => b.onclick = () =>
+    label(b.dataset.clear, "", b.closest(".photo")));
 }
 
 async function decide(button) {

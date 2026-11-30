@@ -148,7 +148,9 @@ static token, which is why method (b) is preferred for long runs.
 
 ## Environment variables
 
-These seven are the **only** environment variables the code reads. `Main.py`
+These seven are the only **Avni and Box** environment variables the code reads.
+(The Google Sheets export reads three more, `GOOGLE_*`, documented in
+`.env.example`.) `Main.py`
 loads them from a repo-root `.env` (see `.env.example`); a real environment
 variable always wins over the file.
 

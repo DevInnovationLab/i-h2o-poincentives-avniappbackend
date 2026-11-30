@@ -4,13 +4,14 @@ Main.py
 -------
 The single entry point for the pipeline (the Python counterpart of `Main.R` in
 the DIL R repos). It loads `.env`, puts the import root on `sys.path`, and
-dispatches to one of the five command-line programs.
+dispatches to one of the command-line programs.
 
     python3 Main.py tables [args]   ->  21-wrangling/avni_to_tables.main(args)
     python3 Main.py media  [args]   ->  21-wrangling/fetch_media.main(args)
     python3 Main.py box    [args]   ->  21-wrangling/sync_box.main(args)
     python3 Main.py review [args]   ->  21-wrangling/review_app.main(args)
     python3 Main.py logs   [args]   ->  21-wrangling/export_review_logs.main(args)
+    python3 Main.py sheets [args]   ->  21-wrangling/export_to_sheets.main(args)
 
 Everything after the sub-command is passed straight through, so the underlying
 programs' own `--help` and options work unchanged:
@@ -20,7 +21,7 @@ programs' own `--help` and options work unchanged:
     python3 Main.py box    --dir 1-data/12-avni/121-clean/ --raw <snapshot>.json
     python3 Main.py review --village "Village A" --village "Village B"
 
-Dependencies: standard library only.
+Dependencies: standard library only (boto3 optional, for Cognito login).
 """
 
 import importlib
@@ -46,6 +47,7 @@ COMMANDS = {
     "box": ("sync_box", "publish an output directory to Box Drive"),
     "review": ("review_app", "local UI to approve/reject submissions, saved to CSV"),
     "logs": ("export_review_logs", "submission / follow-up / approval logs from Avni approvals"),
+    "sheets": ("export_to_sheets", "push review logs, review sheet and image labels to Google Sheets"),
 }
 
 
