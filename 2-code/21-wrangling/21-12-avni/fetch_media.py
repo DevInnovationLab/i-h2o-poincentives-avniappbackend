@@ -26,13 +26,13 @@ USAGE
     export AVNI_AUTH_TOKEN="<cognito id token>"
 
     # localise the photos for an output directory
-    python3 2-code/21-wrangling/fetch_media.py --dir 1-data/12-avni/121-clean
+    python3 2-code/21-wrangling/21-12-avni/fetch_media.py --dir 1-data/12-avni/121-clean
 
     # a folder on Box Drive works the same way
-    python3 2-code/21-wrangling/fetch_media.py --dir ~/Library/CloudStorage/Box-Box/12-avni/121-clean
+    python3 2-code/21-wrangling/21-12-avni/fetch_media.py --dir ~/Library/CloudStorage/Box-Box/12-avni/121-clean
 
     # see what would be fetched, without downloading
-    python3 2-code/21-wrangling/fetch_media.py --dir 1-data/12-avni/121-clean --dry-run
+    python3 2-code/21-wrangling/21-12-avni/fetch_media.py --dir 1-data/12-avni/121-clean --dry-run
 
 Options: --workers (parallel downloads, default 6), --media-subdir (default
 "media"), --timeout, --no-rewrite (download but leave report.html pointing at
@@ -47,7 +47,7 @@ import sys
 # avni_auth.py and the avni_pipeline package. The CLIs in 21-wrangling/ are the
 # only things that know that layout, so put it on the path here.
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, os.pardir, "20-programs"))
+sys.path.insert(0, os.path.join(HERE, os.pardir, os.pardir, "20-programs"))
 
 from avni_pipeline import media                      # noqa: E402
 

@@ -1,7 +1,7 @@
 # Data dictionary — Avni output tables
 
 The eight analysis tables written by
-`2-code/21-wrangling/avni_to_tables.py` into an output directory (and published
+`2-code/21-wrangling/21-12-avni/avni_to_tables.py` into an output directory (and published
 to Box `12-avni/121-clean/`). This file is the hand-written, PII-free schema
 reference: it is derived from the column declarations in
 `2-code/20-programs/avni_pipeline/transform.py` and the concept map in

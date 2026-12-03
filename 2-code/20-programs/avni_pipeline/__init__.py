@@ -27,7 +27,7 @@ USAGE
     emit_csv.write_all(tables, "1-data/12-avni/121-clean")
     report.write_report(tables, "1-data/12-avni/121-clean/report.html")
 
-Entry point: ../../21-wrangling/avni_to_tables.py (CLI wiring for every path).
+Entry point: ../../21-wrangling/21-12-avni/avni_to_tables.py (CLI wiring for every path).
 """
 
 __version__ = "1.0.0"

@@ -27,7 +27,7 @@ It produces analysis *inputs*. It does no analysis.
 | `1-data/12-avni/121-clean/` | Derived CSV tables, report, `media/`. Rewritten each run. |
 | `1-data/12-avni/123-reviews/` | Reviewer decisions from the review UI. Human input; append-only log. |
 | `2-code/20-programs/` | Reusable code: `avni_auth.py`, `envfile.py`, `avni_pipeline/`. **The import root.** |
-| `2-code/21-wrangling/` | The four CLI programs: `avni_to_tables.py`, `fetch_media.py`, `sync_box.py`, `review_app.py`. |
+| `2-code/21-wrangling/` | Per-source CLI programs, one numbered subfolder per `1-data/` source. Today: `21-12-avni/` (`avni_to_tables.py`, `fetch_media.py`, `sync_box.py`, `review_app.py`), matching `1-data/12-avni/`. |
 | `3-output/31-notebooks/` | Exploratory notebooks. Nothing here is an input to anything. |
 | `4-documentation/40-data-sources/` | What Avni is, how the API behaves, how to authenticate. |
 | `4-documentation/41-data-dictionaries/` | Column-level documentation of the output tables. |
@@ -44,8 +44,9 @@ by their parent's README rather than carrying one each.
 **`2-code/20-programs/` is the import root.** Entry scripts add it to
 `sys.path`; nothing else may.
 
-- `Main.py` and the four programs in `2-code/21-wrangling/` are entry scripts.
-  They may `sys.path.insert` the import root.
+- `Main.py` and the CLI programs under each `2-code/21-wrangling/21-<NN>-<name>/`
+  source subfolder (e.g. `21-12-avni/`) are entry scripts. They may
+  `sys.path.insert` the import root.
 - Modules inside `avni_pipeline/` may not. Never add `sys.path.insert` inside
   `avni_pipeline/`.
 - **One legacy exception:** `avni_pipeline/pull.py` inserts its parent
@@ -66,6 +67,11 @@ across the whole repo first.
   files; the folders carry the numbering, the modules carry meaning.
 - Documentation sidecars in `1-data/` are named after their folder:
   `12-avni/12-avni.md`, `120-raw/120-raw.md`.
+- `2-code/21-wrangling/` subfolders are named `21-<NN>-<name>`, mirroring the
+  `1-data/<NN>-<name>/` source they wrangle (`21-12-avni/` wrangles
+  `1-data/12-avni/`). Add one per new data source; don't rename an existing one
+  without updating `1-data/`, `Main.py`'s `WRANGLING` path, and every
+  `sys.path`/default-path computation inside its scripts to match.
 - **CSV table names are load-bearing code constants, not filenames you may
   tidy.** `subjects.csv`, `encounters.csv`, `fact_self_report_survey.csv`,
   `fact_grievance.csv`, `fact_payment_rate.csv`, `observations_long.csv`,
@@ -112,10 +118,6 @@ This repo is public. The data it moves is not.
 These are intentional. Do not "fix" them; if you disagree, change this section
 first and say why.
 
-- **No `21-` instrument-code mirroring.** The DIL convention mirrors survey
-  instrument code under `21-`. There is exactly one source here (the Avni API)
-  and no instrument to index, so `21-wrangling/` holds the wrangling programs
-  instead.
 - **No `22-hfcs/`.** This repo does no high-frequency checks. The pipeline
   emits `_quality_report.md` alongside the tables; that is the whole of the
   QC surface.

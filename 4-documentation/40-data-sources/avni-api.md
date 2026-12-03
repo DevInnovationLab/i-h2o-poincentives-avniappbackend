@@ -386,7 +386,7 @@ To fetch the bytes, presign each URL through Avni with the same `auth-token`
 header: `GET /media/signedUrl?url=<stored s3 url>` returns a short-lived
 presigned URL, which is then downloaded.
 `2-code/20-programs/avni_pipeline/media.py` does this, and
-`2-code/21-wrangling/fetch_media.py` is the standalone CLI over it.
+`2-code/21-wrangling/21-12-avni/fetch_media.py` is the standalone CLI over it.
 
 Presigned URLs **expire** — treat them as ephemeral and never write them into the
 analysis tables. The CSVs keep the stable S3 URL; the local copies are recorded
@@ -407,9 +407,9 @@ without credentials.
 | `2-code/20-programs/avni_pipeline/emit_csv.py` | Writes the table set to CSV (and reads it back), plus the data dictionary, manifest and quality report. |
 | `2-code/20-programs/avni_pipeline/report.py` | Builds the self-contained interactive HTML report (no CDN, no external assets). |
 | `2-code/20-programs/avni_pipeline/media.py` | Resolves the private S3 photo URLs through `GET /media/signedUrl` and downloads them. |
-| `2-code/21-wrangling/avni_to_tables.py` | **Pipeline entry point.** Avni API → tidy CSV tables → HTML report. Three sources: `api`, `raw`, `csv`. |
-| `2-code/21-wrangling/fetch_media.py` | Standalone CLI over `media.py`: localise the photos for an output directory that already exists, and repoint the report at them. |
-| `2-code/21-wrangling/sync_box.py` | Standalone CLI: publish an output directory (and its raw snapshot) to Box. **The only place Box paths appear.** |
+| `2-code/21-wrangling/21-12-avni/avni_to_tables.py` | **Pipeline entry point.** Avni API → tidy CSV tables → HTML report. Three sources: `api`, `raw`, `csv`. |
+| `2-code/21-wrangling/21-12-avni/fetch_media.py` | Standalone CLI over `media.py`: localise the photos for an output directory that already exists, and repoint the report at them. |
+| `2-code/21-wrangling/21-12-avni/sync_box.py` | Standalone CLI: publish an output directory (and its raw snapshot) to Box. **The only place Box paths appear.** |
 
 The three sources of `avni_to_tables.py`: `api` hits the live API, `raw` replays a
 saved `_raw.json` snapshot, and `csv` re-renders the report from tables already on
@@ -455,12 +455,12 @@ export AVNI_AUTH_TOKEN="$(pbpaste)"        # after the copy(...) snippet above
 python3 Main.py tables --out data/ --subject-type Pump
 
 # or calling the script directly
-python3 2-code/21-wrangling/avni_to_tables.py --out data/                      # all subject types
-python3 2-code/21-wrangling/avni_to_tables.py --out data/ --subject-type Pump  # just pumps
+python3 2-code/21-wrangling/21-12-avni/avni_to_tables.py --out data/                      # all subject types
+python3 2-code/21-wrangling/21-12-avni/avni_to_tables.py --out data/ --subject-type Pump  # just pumps
 
-python3 2-code/21-wrangling/avni_to_tables.py --source raw --input data/_raw.json --out data/
-python3 2-code/21-wrangling/avni_to_tables.py --source csv --input data/       # re-render HTML only
-python3 2-code/21-wrangling/avni_to_tables.py --out data/ --fetch-media        # + localise the photos
+python3 2-code/21-wrangling/21-12-avni/avni_to_tables.py --source raw --input data/_raw.json --out data/
+python3 2-code/21-wrangling/21-12-avni/avni_to_tables.py --source csv --input data/       # re-render HTML only
+python3 2-code/21-wrangling/21-12-avni/avni_to_tables.py --out data/ --fetch-media        # + localise the photos
 ```
 
 Narrow with `--subject-type` to speed a pull up. Add `--save-raw` to keep the
@@ -476,7 +476,7 @@ non-zero; `fetch_media.py --dir <out>` retries).
 ### Publishing to Box
 
 ```bash
-python3 2-code/21-wrangling/sync_box.py --dir data/ --raw data/_raw.json   # --dry-run first
+python3 2-code/21-wrangling/21-12-avni/sync_box.py --dir data/ --raw data/_raw.json   # --dry-run first
 ```
 
 | Box folder | Rule |

@@ -27,22 +27,25 @@ is resolved from this file's location, not from the working directory.
     # live pull -> CSVs + report
     export AVNI_SERVER="https://app.avniproject.org"
     export AVNI_AUTH_TOKEN="<cognito id token>"        # or AVNI_USERNAME/AVNI_PASSWORD
-    python3 2-code/21-wrangling/avni_to_tables.py --subject-type Pump
+    python3 2-code/21-wrangling/21-12-avni/avni_to_tables.py --subject-type Pump
 
     # snapshot a pull, then rebuild tables from it without hitting the API again
-    python3 2-code/21-wrangling/avni_to_tables.py --save-raw 1-data/12-avni/120-raw/_raw.json
-    python3 2-code/21-wrangling/avni_to_tables.py --source raw --input 1-data/12-avni/120-raw/_raw.json
+    python3 2-code/21-wrangling/21-12-avni/avni_to_tables.py --save-raw 1-data/12-avni/120-raw/_raw.json
+    python3 2-code/21-wrangling/21-12-avni/avni_to_tables.py --source raw --input 1-data/12-avni/120-raw/_raw.json
 
     # just rebuild the HTML from CSVs that already exist
-    python3 2-code/21-wrangling/avni_to_tables.py --source csv --input 1-data/12-avni/121-clean
+    python3 2-code/21-wrangling/21-12-avni/avni_to_tables.py --source csv --input 1-data/12-avni/121-clean
 
     # any of the above, plus localise the field photos into <out>/media/
-    python3 2-code/21-wrangling/avni_to_tables.py --fetch-media
+    python3 2-code/21-wrangling/21-12-avni/avni_to_tables.py --fetch-media
 
 Options worth knowing: --include-planned (keep scheduled-only encounters in the
 fact tables), --no-onehot (pipe-delimited multi-selects only), --big-table
 (also write encounters_wide.csv), --tz (local timezone for calendar features),
 --grace-days (on-time window), --chlorine-band LOW,HIGH (adds chlorine_in_target),
+--state (keep only subjects in one state, e.g. Odisha -- works with any
+--source, so `--source csv --state Odisha --out <elsewhere>` re-renders a
+state-only cut of an existing clean dir without touching it),
 --fetch-media (download the referenced photos and point the report at the local
 copies -- the same work as fetch_media.py next to this file, run automatically
 at the end).
@@ -52,26 +55,27 @@ import argparse
 import os
 import sys
 
-# The importable code lives one directory over, in 2-code/20-programs/ --
-# avni_auth.py and the avni_pipeline package. The CLIs in 21-wrangling/ are the
-# only things that know that layout, so put it on the path here.
+# The importable code lives two directories over, in 2-code/20-programs/ --
+# avni_auth.py and the avni_pipeline package. The CLIs under 21-wrangling/ are
+# the only things that know that layout, so put it on the path here.
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, os.pardir, "20-programs"))
+sys.path.insert(0, os.path.join(HERE, os.pardir, os.pardir, "20-programs"))
 
 from avni_pipeline import emit_csv, media, report, transform  # noqa: E402
 
 # --out used to default to the literal "data", which resolved against whatever
 # directory the caller happened to be standing in and scattered stray data/
-# folders. Anchor it to the repo instead: 21-wrangling/ -> up two -> repo root.
+# folders. Anchor it to the repo instead: 21-wrangling/21-12-avni/ -> up three
+# -> repo root.
 DEFAULT_OUT = os.path.normpath(
-    os.path.join(HERE, os.pardir, os.pardir, "1-data", "12-avni", "121-clean"))
+    os.path.join(HERE, os.pardir, os.pardir, os.pardir, "1-data", "12-avni", "121-clean"))
 
 # --source raw with no --input used to look for _raw.json inside --out, because
 # before the move the snapshot and the tables shared one "data/" folder. They no
 # longer do: a snapshot is append-only evidence in 120-raw, the tables are
 # derived and overwritten in 121-clean. Point the fallback at the snapshot.
 DEFAULT_RAW = os.path.normpath(
-    os.path.join(HERE, os.pardir, os.pardir,
+    os.path.join(HERE, os.pardir, os.pardir, os.pardir,
                  "1-data", "12-avni", "120-raw", "_raw.json"))
 
 
@@ -88,6 +92,9 @@ def parse_args(argv=None):
                    help="output directory for the CSV tables")
     p.add_argument("--subject-type", default=None,
                    help="filter the pull to one subject type, e.g. Pump (api only)")
+    p.add_argument("--state", default=None,
+                   help="keep only subjects in this state, e.g. Odisha "
+                        "(any source; applied after the tables are built)")
     p.add_argument("--since", default=None,
                    help="incremental cursor, e.g. 2026-01-01T00:00:00.000Z (api only)")
     p.add_argument("--save-raw", default=None,
@@ -177,7 +184,7 @@ def fetch_media_step(args, out_dir, report_path, log):
         log(f"  ! the tables and report in {out_dir}/ are written and intact "
             "(the report keeps its S3 links).")
         log(f"  ! retry the photos alone with: "
-            f"python3 2-code/21-wrangling/fetch_media.py --dir {out_dir}")
+            f"python3 2-code/21-wrangling/21-12-avni/fetch_media.py --dir {out_dir}")
         return 1
 
     log(f"  {result.summary()}")
@@ -222,11 +229,17 @@ def main(argv=None):
         if not tables.tables:
             sys.exit(f"ERROR: no CSV tables found in {out_dir}/")
         log(f"Read {len(tables.tables)} table(s) from {out_dir}/")
+        if args.state:
+            tables = transform.filter_by_state(tables, args.state)
+            log(f"Filtered to state={args.state!r}: {len(tables['subjects'].rows)} subject(s)")
     else:
         raw = load_raw_dataset(args, log)
         tables = transform.build_tables(
             raw, tz=args.tz, include_planned=args.include_planned,
             onehot=args.onehot, grace_days=args.grace_days, chlorine_band=band)
+        if args.state:
+            tables = transform.filter_by_state(tables, args.state)
+            log(f"Filtered to state={args.state!r}: {len(tables['subjects'].rows)} subject(s)")
         written = emit_csv.write_all(tables, out_dir, big_table=args.big_table)
         log(f"\nWrote {len(written)} file(s) to {out_dir}/")
         for name, count in tables.row_counts().items():

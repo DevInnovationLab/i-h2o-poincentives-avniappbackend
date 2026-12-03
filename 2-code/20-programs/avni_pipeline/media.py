@@ -48,7 +48,7 @@ USAGE
     result = media.download_all(client, urls, CLEAN + "/media", progress=print)
     media.rewrite_report(CLEAN + "/report.html", result.local_by_url)
 
-Entry point: ../../21-wrangling/fetch_media.py
+Entry point: ../../21-wrangling/21-12-avni/fetch_media.py
 """
 
 import concurrent.futures

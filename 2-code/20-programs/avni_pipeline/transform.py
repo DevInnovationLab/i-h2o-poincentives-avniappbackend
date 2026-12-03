@@ -477,6 +477,46 @@ def build_tables(raw, tz="Asia/Kolkata", include_planned=False, onehot=True,
     return ts
 
 
+def filter_by_state(ts, state):
+    """Return a new TableSet holding only subjects (and their encounters/facts)
+    whose denormalised ``state`` column matches, case-insensitively.
+
+    Operates on an already-built TableSet, so it works regardless of source
+    (api/raw/csv). ``operators`` is pre-aggregated per submitter across every
+    subject, so it can't be filtered by column -- it's recomputed from the
+    filtered encounters instead.
+    """
+    target = (state or "").strip().lower()
+
+    def is_target_state(row):
+        return (row.get("state") or "").strip().lower() == target
+
+    subjects = ts.tables.get("subjects")
+    keep_ids = {r["subject_id"] for r in subjects.rows if is_target_state(r)} if subjects else set()
+
+    new_ts = TableSet(meta=dict(ts.meta))
+    new_ts.meta["state_filter"] = state
+    new_ts.quality = ts.quality
+
+    for name, table in ts.tables.items():
+        if name in ("subjects", "subjects_voided"):
+            rows = [r for r in table.rows if is_target_state(r)]
+        elif "subject_id" in table.columns:
+            rows = [r for r in table.rows if r.get("subject_id") in keep_ids]
+        else:
+            rows = list(table.rows)
+        new_ts.tables[name] = Table(name, table.columns, rows, grain=table.grain)
+
+    tzinfo, _ = resolve_tz(ts.meta.get("timezone") or "Asia/Kolkata")
+    operators_table = ts.tables.get("operators")
+    if operators_table is not None:
+        operator_rows = _build_operators(new_ts.tables["encounters"].rows, tzinfo)
+        new_ts.tables["operators"] = Table(
+            "operators", operators_table.columns, operator_rows, grain=operators_table.grain)
+
+    return new_ts
+
+
 # --------------------------------------------------------------------------- #
 # Subjects
 # --------------------------------------------------------------------------- #

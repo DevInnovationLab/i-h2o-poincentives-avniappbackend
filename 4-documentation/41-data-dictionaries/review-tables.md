@@ -1,7 +1,7 @@
 # Data dictionary — review tables
 
 The two CSV files written by the submission-review UI
-(`2-code/21-wrangling/review_app.py`, run as `python3 Main.py review`) into Box
+(`2-code/21-wrangling/21-12-avni/review_app.py`, run as `python3 Main.py review`) into Box
 `12-avni/123-reviews/`. The code that emits them is
 `2-code/20-programs/avni_pipeline/review.py`; `LOG_COLUMNS` and `STATUS_COLUMNS`
 there are the authoritative column lists.

@@ -9,7 +9,7 @@ CSV files that record what a reviewer decided about it.
         |
         |  build_review()               rolling cycles per pump, review periods
         v
-    review UI (21-wrangling/review_app.py)
+    review UI (21-wrangling/21-12-avni/review_app.py)
         |
         |  ReviewStore.record()         approve / reject / reset, payment processed
         v
