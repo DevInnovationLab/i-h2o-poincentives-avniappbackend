@@ -33,6 +33,7 @@ It produces analysis *inputs*. It does no analysis.
 | `4-documentation/41-data-dictionaries/` | Column-level documentation of the output tables. |
 | `4-documentation/42-design/` | Design notes and the historical build spec. |
 | `.context/` | Agent-facing checklists (`check-repo.md`). |
+| `.claude/skills/` | Shared Claude Code skills (e.g. `bluedrop-template`). Code and docs only; never data or tokens. The rest of `.claude/` is gitignored. |
 
 Each top-level numbered folder (`1-data/`, `2-code/`, `3-output/`,
 `4-documentation/`) carries its own `README.md`. Each `1-data/` subfolder
