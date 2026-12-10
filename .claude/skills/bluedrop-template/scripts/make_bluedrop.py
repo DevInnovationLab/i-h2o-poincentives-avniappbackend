@@ -4,9 +4,9 @@ make_bluedrop.py
 ----------------
 Build the BlueDrop payment sheet from the newest review-log export.
 
-    121-clean/review_logs/submission_log_<as-of>.csv   (python3 Main.py logs)
-    121-clean/pump_schedule.csv                        (state of each pump)
-    121-clean/fact_payment_rate.csv                    (INR per survey, by state)
+    123-clean/labelling-app-review_logs/submission_log_<as-of>.csv  (Main.py logs)
+    123-clean/labelling-app-pump_schedule.csv          (state of each pump)
+    123-clean/labelling-app-fact_payment_rate.csv      (INR per survey, by state)
         |
         v
     handoffs/BlueDrop template_<as-of>.xlsx
@@ -50,7 +50,10 @@ import zipfile
 from xml.sax.saxutils import escape
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), *[os.pardir] * 4))
-CLEAN = os.path.join(REPO_ROOT, "1-data", "12-avni", "121-clean")
+CLEAN = os.path.join(REPO_ROOT, "1-data", "12-avni", "123-clean")
+# Our files in the shared 123-clean carry this prefix (avni_pipeline/layout.py PREFIX).
+PREFIX = "labelling-app-"
+LOGS_DIR = PREFIX + "review_logs"
 HANDOFFS = os.path.join(REPO_ROOT, "handoffs")
 DEFAULT_TEMPLATE = os.path.join(HANDOFFS, "BueDrop template.xlsx")
 
@@ -72,9 +75,9 @@ def read_csv(path):
 
 
 def newest_submission_log(clean_dir):
-    logs = sorted(glob.glob(os.path.join(clean_dir, "review_logs", "submission_log_*.csv")))
+    logs = sorted(glob.glob(os.path.join(clean_dir, LOGS_DIR, "submission_log_*.csv")))
     if not logs:
-        sys.exit(f"No submission_log_*.csv in {clean_dir}/review_logs. Run: python3 Main.py logs")
+        sys.exit(f"No submission_log_*.csv in {clean_dir}/{LOGS_DIR}. Run: python3 Main.py logs")
     return logs[-1]
 
 
@@ -109,10 +112,10 @@ def unescape(text):
 
 
 def rate_lookup(clean_dir, flat_rate):
-    """``rate(state, date) -> int`` from fact_payment_rate.csv (or a flat rate)."""
+    """``rate(state, date) -> int`` from labelling-app-fact_payment_rate.csv (or a flat rate)."""
     if flat_rate is not None:
         return lambda state, day: flat_rate
-    path = os.path.join(clean_dir, "fact_payment_rate.csv")
+    path = os.path.join(clean_dir, PREFIX + "fact_payment_rate.csv")
     rows = read_csv(path) if os.path.exists(path) else []
     rows = sorted((r for r in rows if r.get("rate_effective_date")),
                   key=lambda r: r["rate_effective_date"])
@@ -296,12 +299,12 @@ def detail_sheet(paid):
 
 def main(argv=None):
     p = argparse.ArgumentParser(description="Build the BlueDrop payment sheet from the newest submission log.")
-    p.add_argument("--dir", default=CLEAN, help="clean tables directory (with review_logs/)")
-    p.add_argument("--log", default=None, help="submission log CSV (default: newest in <dir>/review_logs)")
+    p.add_argument("--dir", default=CLEAN, help="clean tables directory (with labelling-app-review_logs/)")
+    p.add_argument("--log", default=None, help="submission log CSV (default: newest in <dir>/labelling-app-review_logs)")
     p.add_argument("--template", default=DEFAULT_TEMPLATE, help="team template to take the village list from")
     p.add_argument("--village", action="append", default=None, help="village to include (repeatable)")
     p.add_argument("--all-villages", action="store_true", help="every village in the log")
-    p.add_argument("--rate", type=int, default=None, help="flat INR per valid cycle (default: fact_payment_rate.csv)")
+    p.add_argument("--rate", type=int, default=None, help="flat INR per valid cycle (default: labelling-app-fact_payment_rate.csv)")
     p.add_argument("--out", default=None, help="output .xlsx (default: handoffs/BlueDrop template_<as-of>.xlsx)")
     args = p.parse_args(argv)
 
@@ -320,7 +323,7 @@ def main(argv=None):
     else:
         sys.exit(f"Template {args.template} not found; use --template, --village or --all-villages.")
 
-    states = {r["subject_id"]: r.get("state", "") for r in read_csv(os.path.join(args.dir, "pump_schedule.csv"))}
+    states = {r["subject_id"]: r.get("state", "") for r in read_csv(os.path.join(args.dir, PREFIX + "pump_schedule.csv"))}
     periods, order, amounts, paid, summary, missing = build(
         read_csv(log_path), states, rate_lookup(args.dir, args.rate), villages)
 

@@ -28,17 +28,18 @@ Main.py                  entry point: wraps the scripts in 2-code/
 export AVNI_SERVER="https://app.avniproject.org"
 export AVNI_AUTH_TOKEN="<cognito id token>"
 
-# 2. pull -> CSV tables + HTML report, keeping the raw snapshot it was built from
+# 2. pull -> CSV tables + HTML report in 1-data/12-avni/123-clean/, keeping
+#    the raw snapshot it was built from
 python3 Main.py tables --subject-type Pump \
-    --out 1-data/12-avni/121-clean/ \
-    --save-raw 1-data/12-avni/120-raw/_raw.json
+    --save-raw 1-data/12-avni/120-raw/pull_$(date -u +%Y%m%dT%H%M%SZ).json
 
-# 3. download the field photos and repoint the report at local copies
-python3 2-code/21-wrangling/21-12-avni/fetch_media.py --dir 1-data/12-avni/121-clean/
+# 3. download the field photos into 1-data/12-avni/120-raw/media/ and repoint
+#    the report at them
+python3 Main.py media
 
 # 4. publish to Box (always --dry-run first)
-python3 2-code/21-wrangling/21-12-avni/sync_box.py --dry-run \
-    --dir 1-data/12-avni/121-clean/ --raw 1-data/12-avni/120-raw/_raw.json
+python3 Main.py box --dry-run
+python3 Main.py box
 ```
 
 ## Reviewing submissions
@@ -53,8 +54,8 @@ rolling 5-day schedule (the next survey is due 5 days after the last one came
 in); every cycle shows its survey, labelled on time or overdue, or a missed slot, and both get Approve / Reject buttons that
 take a reason. Grievance and payment-issue forms are reviewed alongside. The app
 is connected to **Box**, the system of record: it reads
-`12-avni/121-clean/` from Box Drive and appends every decision to
-`12-avni/123-reviews/review_log.csv` there, summarised in `review_status.csv`
+`12-avni/123-clean/` from Box Drive and appends every decision to
+`12-avni/120-raw/labelling-app-reviews/review_log.csv` there, summarised in `review_status.csv`
 (the review sheet: one row per pump per 5-day cycle, ready for Excel or Google Sheets). A fresh pull shows
 up once it is published with `Main.py box`. Decisions survive restarts and
 re-pulls. See
@@ -68,7 +69,7 @@ pip install boto3
 ```
 
 `avni_to_tables.py` takes three sources: `api` (live pull, needs credentials),
-`raw` (replay a saved `_raw.json` snapshot) and `csv` (re-render the report from
+`raw` (replay a saved `labelling-app-pull_<UTC>.json` snapshot) and `csv` (re-render the report from
 tables already on disk). Only `api` needs credentials, so most reruns do not.
 
 **If you get an HTTP 500 from the API, it is almost certainly the token, not your
@@ -83,17 +84,58 @@ ask the study lead.
 
 | Box folder | What is in it | Rule |
 |---|---|---|
-| `12-avni/120-raw/` | Raw API snapshots, `pull_<UTC>.json` | **Append-only.** A pull can never be reproduced, so a snapshot is evidence and is never overwritten. |
-| `12-avni/121-clean/` | The CSV tables, `data_dictionary.csv`, `_manifest.json`, `_quality_report.md`, `report.html`, `media/` | **Overwritten every run.** Everything in it is derived from a snapshot by code. |
-| `12-avni/123-reviews/` | `review_log.csv`, `review_status.csv` | **Append-only log.** Reviewer decisions from the review UI; human input, never regenerated. |
+| `12-avni/120-raw/` | Raw API snapshots, `labelling-app-pull_<UTC>.json` | **Append-only.** A pull can never be reproduced, so a snapshot is evidence and is never overwritten. |
+| `12-avni/120-raw/media/` | The field photos, `<uuid>.jpg`, and `_media_manifest.csv` | **Add-only.** Shared with the R pipeline; a photo already there is never replaced or deleted. |
+| `12-avni/120-raw/labelling-app-reviews/` | `review_log.csv`, `review_status.csv`, `image_labels.csv` | **Append-only log.** Reviewer decisions and photo labels from the review UI; human input, never regenerated. |
+| `12-avni/123-clean/` | The CSV tables, `labelling-app-data_dictionary.csv`, `labelling-app-manifest.json`, `labelling-app-quality_report.md`, `labelling-app-report.html`, `labelling-app-voided/`, `labelling-app-review_logs/` | **Overwritten every run.** Everything we write in it is derived from a snapshot by code. |
+| `12-avni/archive/` | Retired folders (the old `121-clean/`, `122-fixtures/`, `123-reviews/`) | Left alone. |
+
+**A colleague's R pipeline shares this folder.** `120-raw/avni_raw.json`,
+`122-tidy/`, `124-constructed/` and the `*.rds` files in `123-clean/` are its
+outputs, not this repository's: nothing here reads them, and `Main.py box`
+never writes, overwrites or deletes them. Our snapshots are always
+`labelling-app-pull_<UTC>.json`; `avni_raw.json` is never picked up as one unless passed
+explicitly with `--raw`.
+
+### Publishing when several people push to Box
+
+- **Every pull is a full snapshot.** By default a pull asks Avni for everything
+  modified since 1900, so the latest pull is a complete copy of Avni as it is
+  now. Nothing is merged with earlier pulls.
+- **Publishing replaces files by name and never deletes.** Tables, the report
+  and the manifest in `123-clean/` are replaced, and new photos are added to
+  `120-raw/media/` (existing ones are left alone). Only the kinds of file this
+  pipeline writes are published (`.csv`, `.html`, `.json`, `.md`); `*.rds` and
+  `avni_raw.json` are refused outright, and a local `archive/` is never
+  copied. Files the pipeline did not write (or no longer writes) stay on Box
+  untouched, possibly out of date.
+- **The newest pull should win.** Before publishing, check that your build is
+  newer than what is on Box: compare `generated_at` and the pull name in
+  `123-clean/labelling-app-manifest.json`. Publishing an older local build replaces newer
+  tables.
+- **Never publish a `--since` pull.** It holds only the records changed since
+  that date, so its tables are partial and would replace complete ones.
+- **One publisher at a time.** Box keeps whichever copy of each file arrives
+  last, so two people publishing at once can leave `123-clean/` with files from
+  two different runs.
+- **Clean tables mirror Avni as it is now.** Anything deleted or purged in Avni
+  disappears from `123-clean/` at the next publish. Voided records are still
+  sent by the API, and they go to `labelling-app-voided/`. The only lasting record of
+  anything removed is the raw history in `120-raw/`, and photos already in
+  `120-raw/media/`, which are never deleted. Before publishing after a suspected purge,
+  compare the record ids in the new pull against the previous one in
+  `120-raw/`.
 
 `1-data/12-avni/` mirrors that layout locally and is git-ignored. Nothing under
 it, and no `.env`, should ever be committed: the tables carry operator usernames
 and pump locations, and the field photos are study data.
 
-`2-code/21-wrangling/21-12-avni/sync_box.py` is the only place Box paths appear; the
-pipeline itself writes a local directory and knows nothing about where it is
-published.
+The folder names live in one place, `2-code/20-programs/avni_pipeline/layout.py`
+(`AVNI_BOX_ROOT` sets the Box root). `Main.py box` (`sync_box.py`) publishes
+the local mirror to Box: tables to `123-clean/`, the snapshot the tables were
+built from to `120-raw/`, new photos to `120-raw/media/`. `labelling-app-report.html` links
+to its photos as `../120-raw/media/<file>`, which works on Box and locally
+alike.
 
 ## Documentation
 
@@ -101,13 +143,13 @@ published.
 |---|---|
 | [`4-documentation/40-data-sources/avni-api.md`](4-documentation/40-data-sources/avni-api.md) | **Start here.** The Avni API: access, the Cognito auth flow and the 500 trap, environment variables, the data model and join keys, every endpoint, pagination, the entity field reference, media handling, debugging history and gotchas. |
 | [`4-documentation/41-data-dictionaries/avni-tables.md`](4-documentation/41-data-dictionaries/avni-tables.md) | The eight output tables: grain, columns, dtypes, and the encoding contract. |
-| [`4-documentation/41-data-dictionaries/review-tables.md`](4-documentation/41-data-dictionaries/review-tables.md) | The two review CSVs written by the review UI. |
+| [`4-documentation/41-data-dictionaries/review-tables.md`](4-documentation/41-data-dictionaries/review-tables.md) | The Avni review logs and the photo-label CSV. |
 | [`4-documentation/42-design/pipeline-build-spec.md`](4-documentation/42-design/pipeline-build-spec.md) | The original build spec. **Historical** — parts of it were never built. |
 | [`AGENTS.md`](AGENTS.md) | Conventions for coding agents working in this repo. |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | How to set up, run and contribute. |
 
-The authoritative, run-specific data dictionary is `data_dictionary.csv` in Box
-`12-avni/121-clean/`; it holds example values from live rows, which is why it is
+The authoritative, run-specific data dictionary is `labelling-app-data_dictionary.csv` in Box
+`12-avni/123-clean/`; it holds example values from live rows, which is why it is
 not published here.
 
 ## Conventions

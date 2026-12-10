@@ -18,11 +18,12 @@ USAGE
 -----
     python3 Main.py sheets                                   # default folder
     python3 Main.py sheets --folder "My Drive/Study/Reviews"
-    python3 Main.py sheets --logs 1-data/12-avni/121-clean/review_logs --reviews <dir>
+    python3 Main.py sheets --logs 1-data/12-avni/123-clean/labelling-app-review_logs --reviews <dir>
     python3 Main.py sheets --dry-run                         # list what would go
 
-Defaults: --logs is the local 1-data/12-avni/121-clean/review_logs; --reviews
-is Box 123-reviews if Box Drive is mounted, else the local 123-reviews;
+Defaults: --logs is the local 1-data/12-avni/123-clean/labelling-app-review_logs;
+--reviews is Box 120-raw/labelling-app-reviews if Box Drive is mounted, else the
+local one;
 --folder is $GOOGLE_DRIVE_FOLDER, else "My Drive/POIncentives/Review exports".
 """
 
@@ -34,23 +35,20 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, os.pardir, os.pardir, "20-programs"))
 
-from avni_pipeline import gdrive, sheet_export          # noqa: E402
+from avni_pipeline import gdrive, layout, sheet_export  # noqa: E402
 
-REPO_ROOT = os.path.abspath(os.path.join(HERE, os.pardir, os.pardir, os.pardir))
-LOCAL = os.path.join(REPO_ROOT, "1-data", "12-avni")
-BOX_ROOT = os.path.expanduser(
-    os.environ.get("AVNI_BOX_ROOT", "~/Library/CloudStorage/Box-Box/12-avni"))
 
 
 def parse_args(argv=None):
-    box_reviews = os.path.join(BOX_ROOT, "123-reviews")
+    local = layout.local_root()
+    box_reviews = layout.path(layout.box_root(), layout.REVIEWS)
     p = argparse.ArgumentParser(
         description="Export review logs, the review sheet and image labels to Google Sheets.",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter)
-    p.add_argument("--logs", default=os.path.join(LOCAL, "121-clean", "review_logs"),
+    p.add_argument("--logs", default=layout.path(local, layout.LOGS),
                    help="folder written by Main.py logs")
     p.add_argument("--reviews", default=box_reviews if os.path.isdir(box_reviews)
-                   else os.path.join(LOCAL, "123-reviews"),
+                   else layout.path(local, layout.REVIEWS),
                    help="folder with review_status.csv / image_labels.csv")
     p.add_argument("--folder", default=None,
                    help=f"My Drive folder path (default: $GOOGLE_DRIVE_FOLDER or "

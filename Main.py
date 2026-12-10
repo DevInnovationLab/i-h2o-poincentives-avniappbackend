@@ -16,10 +16,21 @@ dispatches to one of the command-line programs.
 Everything after the sub-command is passed straight through, so the underlying
 programs' own `--help` and options work unchanged:
 
-    python3 Main.py tables --out 1-data/12-avni/121-clean/ --subject-type Pump
-    python3 Main.py media  --dir 1-data/12-avni/121-clean/ --dry-run
-    python3 Main.py box    --dir 1-data/12-avni/121-clean/ --raw <snapshot>.json
+    python3 Main.py tables --save-raw 1-data/12-avni/120-raw/labelling-app-pull_<UTC>.json
+    python3 Main.py media  --dry-run
+    python3 Main.py box    --dry-run
     python3 Main.py review --village "Village A" --village "Village B"
+
+Where things live (Box `12-avni/` and its local mirror `1-data/12-avni/`; the
+folder names are in 2-code/20-programs/avni_pipeline/layout.py):
+
+    120-raw/labelling-app-pull_<UTC>.json   raw snapshots (tables --save-raw; box archives them)
+    120-raw/media/            field photos (media, tables --fetch-media)
+    120-raw/labelling-app-reviews/          review decisions, photo labels (review)
+    123-clean/                tables, labelling-app-report.html, labelling-app-review_logs/ (tables, logs)
+
+The defaults of every command follow that layout: the local mirror for
+tables / media / logs / box, Box for review.
 
 Dependencies: standard library only (boto3 optional, for Cognito login).
 """
@@ -46,8 +57,8 @@ import envfile  # noqa: E402  (needs PROGRAMS on the path first)
 
 COMMANDS = {
     "tables": ("avni_to_tables", "pull/transform -> CSV tables + HTML report"),
-    "media": ("fetch_media", "download the field photos into <out>/media/"),
-    "box": ("sync_box", "publish an output directory to Box Drive"),
+    "media": ("fetch_media", "download the field photos into 120-raw/media/"),
+    "box": ("sync_box", "publish the local build (tables, photos, snapshot) to Box Drive"),
     "review": ("review_app", "local UI to approve/reject submissions, saved to CSV"),
     "logs": ("export_review_logs", "submission / follow-up / approval logs from Avni approvals"),
     "sheets": ("export_to_sheets", "push review logs, review sheet and image labels to Google Sheets"),

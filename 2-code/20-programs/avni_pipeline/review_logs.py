@@ -5,8 +5,8 @@ review_logs.py
 The review logs the team keeps by hand, rebuilt from Avni: who submitted what,
 what the reviewers decided in the Avni app, and what needs following up.
 
-    120-raw/pull_<UTC>.json   approval_statuses[]  (Avni's approval workflow)
-    121-clean/                pump_schedule, encounters, observations_long
+    120-raw/labelling-app-pull_<UTC>.json   approval_statuses[]  (Avni's approval workflow)
+    123-clean/                pump_schedule, encounters, observations_long
         |
         |  build_logs()
         v
@@ -56,7 +56,7 @@ import datetime
 import json
 import os
 
-from . import review
+from . import layout, review
 from .concepts import GRIEVANCE, PAYMENT
 from .concepts import PAYMENT_ISSUE as PAYMENT_ISSUE_TABLE
 
@@ -130,13 +130,13 @@ def _actor(rec):
 # --------------------------------------------------------------------------- #
 
 def _form_answers(clean_dir, encounters):
-    """``{encounter id: "question: answer; ..."}`` from observations_long.csv.
+    """``{encounter id: "question: answer; ..."}`` from labelling-app-observations_long.csv.
 
     An answer that is another form's id (the payment-issue form asks which
     survey it is about) is shown as that form and its date instead.
     """
     out = {}
-    for obs in review._read_csv(os.path.join(clean_dir, "observations_long.csv")):
+    for obs in review._read_csv(os.path.join(clean_dir, layout.table_file("observations_long"))):
         if obs.get("media_url"):
             continue
         value = obs.get("value_text") or obs.get("value_num") or obs.get("value_date")
@@ -179,11 +179,11 @@ def build_logs(clean_dir, approvals, villages=None):
     as_of = data["as_of_date"]
     latest = latest_by_entity(approvals)
     encounters = {e["encounter_id"]: e for e in
-                  review._read_csv(os.path.join(clean_dir, "encounters.csv"))}
+                  review._read_csv(os.path.join(clean_dir, layout.table_file("encounters")))}
     pumps = {p["subject_id"]: p for p in
-             review._read_csv(os.path.join(clean_dir, "pump_schedule.csv"))}
+             review._read_csv(os.path.join(clean_dir, layout.table_file("pump_schedule")))}
     grievances = {g["encounter_id"]: g for g in
-                  review._read_csv(os.path.join(clean_dir, "fact_grievance.csv"))}
+                  review._read_csv(os.path.join(clean_dir, layout.table_file("fact_grievance")))}
     answers = _form_answers(clean_dir, encounters)
     notes = []
     if villages and unknown:
@@ -288,7 +288,7 @@ def build_logs(clean_dir, approvals, villages=None):
         })
     unmatched = sum(1 for r in approval_rows if not r["encounter_type"])
     if unmatched:
-        notes.append(f"{unmatched} approval record(s) point at a form not in encounters.csv "
+        notes.append(f"{unmatched} approval record(s) point at a form not in labelling-app-encounters.csv "
                      "(voided, or not a general encounter); kept in the approval log.")
     return as_of, submissions, followups, approval_rows, notes
 

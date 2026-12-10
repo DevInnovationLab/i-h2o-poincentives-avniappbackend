@@ -15,29 +15,30 @@ Periods end on the 13th and 27th of each month (India time). Every decision is
 written to CSV, so it survives restarts and opens directly in Excel or Google
 Sheets. The cycle and period rules are in avni_pipeline/review.py.
 
-    121-clean/*.csv  media/        (read; re-read on every page load)
+    123-clean/labelling-app-*.csv  120-raw/media/   (read; re-read on every page load)
           |
           v
     http://127.0.0.1:8765/         (this server; local machine only)
           |
           v
-    123-reviews/review_log.csv     append-only, one row per decision
-    123-reviews/review_status.csv  the review sheet, one row per pump cycle
-    123-reviews/image_labels.csv   append-only, one row per photo label
+    120-raw/labelling-app-reviews/review_log.csv     append-only, one row per decision
+    120-raw/labelling-app-reviews/review_status.csv  the review sheet, one row per pump cycle
+    120-raw/labelling-app-reviews/image_labels.csv   append-only, one row per photo label
 
 Every photo carries a radio-button group of labels (avni_pipeline/image_labels.py;
-the options can be changed in 123-reviews/label_options.json). "Export to
+the options can be changed in 120-raw/labelling-app-reviews/label_options.json). "Export to
 Google Sheets" signs the reviewer in to Google in the browser and writes the
 review sheet, the image labels and the newest Avni review logs (Main.py logs)
 to a new spreadsheet in a My Drive folder (avni_pipeline/gdrive.py; needs
 GOOGLE_OAUTH_CLIENT_ID / _SECRET in .env).
 
 Box is the system of record, so both ends default to Box Drive
-($AVNI_BOX_ROOT, as for sync_box.py): the tables come from <box>/121-clean and
-the decisions go to <box>/123-reviews, whichever machine runs the app. A fresh
+($AVNI_BOX_ROOT, as for sync_box.py): the tables come from <box>/123-clean, the
+photos from <box>/120-raw/media and the decisions go to
+<box>/120-raw/labelling-app-reviews, whichever machine runs the app. A fresh
 pull is reviewable once it has been published with `Main.py box`. If Box Drive
 is not mounted the app refuses to start rather than quietly saving decisions
-on one laptop. The pipeline never writes to 123-reviews; see
+on one laptop. The pipeline never writes to the reviews folder; see
 avni_pipeline/review.py for the file formats.
 
 The server binds to 127.0.0.1 only. It serves real field data -- names, photos,
@@ -49,10 +50,11 @@ USAGE
     python3 Main.py review --village "Village A" --village "Village B"
 
     # look at a local build before publishing it (decisions still go to Box)
-    python3 Main.py review --dir 1-data/12-avni/121-clean
+    python3 Main.py review --dir 1-data/12-avni/123-clean
 
-Options: --port (default 8765), --reviewer (prefills the reviewer name),
---no-browser.
+Options: --media (photos; default the 120-raw/media next to --dir), --port
+(default 8765), --reviewer (prefills the reviewer name), --no-browser.
+Folder names come from avni_pipeline/layout.py.
 """
 
 import argparse
@@ -69,13 +71,10 @@ sys.path.insert(0, os.path.join(HERE, os.pardir, os.pardir, "20-programs"))
 
 import urllib.parse                                     # noqa: E402
 
-from avni_pipeline import (gdrive, image_labels, review,  # noqa: E402
+from avni_pipeline import (gdrive, image_labels, layout, review,  # noqa: E402
                            review_page, sheet_export)
 
-BOX_ROOT = os.path.expanduser(
-    os.environ.get("AVNI_BOX_ROOT", "~/Library/CloudStorage/Box-Box/12-avni"))
-CLEAN_SUBDIR = "121-clean"
-REVIEWS_SUBDIR = "123-reviews"
+BOX_ROOT = layout.box_root()
 
 
 def parse_args(argv=None):
@@ -84,13 +83,15 @@ def parse_args(argv=None):
         formatter_class=argparse.ArgumentDefaultsHelpFormatter)
     p.add_argument("--dir", default=None,
                    help="tables folder written by avni_to_tables.py "
-                        f"(default: {os.path.join(BOX_ROOT, CLEAN_SUBDIR)})")
+                        f"(default: {layout.path(BOX_ROOT, layout.CLEAN)})")
     p.add_argument("--reviews", default=None,
                    help="folder for the review CSVs "
-                        f"(default: {os.path.join(BOX_ROOT, REVIEWS_SUBDIR)})")
+                        f"(default: {layout.path(BOX_ROOT, layout.REVIEWS)})")
+    p.add_argument("--media", default=None,
+                   help="photos folder (default: the 120-raw/media next to --dir)")
     p.add_argument("--logs", default=None,
                    help="folder with Main.py logs output, for the Google export "
-                        "(default: <dir>/review_logs)")
+                        "(default: <dir>/labelling-app-review_logs)")
     p.add_argument("--village", action="append", default=[],
                    help="village to show on open; repeat for several "
                         "(default: every village)")
@@ -105,11 +106,13 @@ def parse_args(argv=None):
 
 
 class App(object):
-    def __init__(self, clean_dir, review_dir, villages, reviewer, cycle_days, logs_dir=None):
+    def __init__(self, clean_dir, review_dir, villages, reviewer, cycle_days, logs_dir=None,
+                 media_dir=None):
         self.clean_dir = clean_dir
+        self.media_dir = media_dir or layout.media_next_to(clean_dir)
         self.store = review.ReviewStore(review_dir)
         self.labels = image_labels.LabelStore(review_dir)
-        self.logs_dir = logs_dir or os.path.join(clean_dir, "review_logs")
+        self.logs_dir = logs_dir or os.path.join(clean_dir, layout.LOGS_DIR)
         self.villages = villages
         self.reviewer = reviewer
         self.cycle_days = cycle_days
@@ -152,11 +155,11 @@ class App(object):
     def model(self):
         # Re-read every time: a pipeline run between page loads is picked up
         # without restarting, and the tables are small.
-        return review.build_review(self.clean_dir, self.cycle_days)
+        return review.build_review(self.clean_dir, self.cycle_days, self.media_dir)
 
     def state(self):
         manifest = {}
-        path = os.path.join(self.clean_dir, "_manifest.json")
+        path = os.path.join(self.clean_dir, layout.MANIFEST)
         if os.path.exists(path):
             with open(path, encoding="utf-8") as fh:
                 manifest = json.load(fh)
@@ -181,9 +184,9 @@ class App(object):
 
     def media_file(self, name):
         """Path of a localised photo, only if the media manifest lists it."""
-        if name not in review.present_media(self.clean_dir):
+        if name not in review.present_media(self.media_dir):
             return None
-        path = os.path.join(self.clean_dir, "media", name)
+        path = os.path.join(self.media_dir, name)
         return path if os.path.isfile(path) else None
 
 
@@ -340,18 +343,21 @@ def main(argv=None):
                  "Start Box Drive, or set AVNI_BOX_ROOT in .env. Pass both --dir "
                  "and --reviews to run without Box.")
     clean_dir = os.path.abspath(os.path.expanduser(
-        args.dir or os.path.join(BOX_ROOT, CLEAN_SUBDIR)))
-    if not os.path.exists(os.path.join(clean_dir, "encounters.csv")):
-        sys.exit(f"ERROR: no encounters.csv in {clean_dir}\n"
+        args.dir or layout.path(BOX_ROOT, layout.CLEAN)))
+    if not os.path.exists(os.path.join(clean_dir, layout.table_file("encounters"))):
+        sys.exit(f"ERROR: no {layout.table_file('encounters')} in {clean_dir}\n"
                  "Build the tables first (python3 Main.py tables) or pass --dir.")
     review_dir = os.path.abspath(os.path.expanduser(
-        args.reviews or os.path.join(BOX_ROOT, REVIEWS_SUBDIR)))
+        args.reviews or layout.path(BOX_ROOT, layout.REVIEWS)))
+    media_dir = (os.path.abspath(os.path.expanduser(args.media)) if args.media
+                 else layout.media_next_to(clean_dir))
 
     if args.cycle_days < 1:
         sys.exit("ERROR: --cycle-days must be at least 1")
     try:
         app = App(clean_dir, review_dir, args.village, args.reviewer, args.cycle_days,
-                  os.path.abspath(os.path.expanduser(args.logs)) if args.logs else None)
+                  os.path.abspath(os.path.expanduser(args.logs)) if args.logs else None,
+                  media_dir)
         app.redirect_uri = f"http://127.0.0.1:{args.port}/"
         model = app.model()
     except review.ReviewError as err:
@@ -359,7 +365,7 @@ def main(argv=None):
 
     for village in args.village:
         if village not in model["villages"]:
-            print(f"  ! village {village!r} has no pump in {clean_dir}/pump_schedule.csv "
+            print(f"  ! village {village!r} has no pump in {clean_dir}/{layout.table_file('pump_schedule')} "
                   "(names are case-sensitive)")
     status = app.store.write_status(model)
 

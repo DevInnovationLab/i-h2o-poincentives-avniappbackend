@@ -5,7 +5,8 @@ review.py
 The data half of the submission-review UI: what there is to review, and the
 CSV files that record what a reviewer decided about it.
 
-    121-clean/pump_schedule.csv  encounters.csv  observations_long.csv  media/
+    123-clean/labelling-app-pump_schedule.csv  ..encounters.csv  ..observations_long.csv
+    120-raw/media/                (photos; see layout.py)
         |
         |  build_review()               rolling cycles per pump, review periods
         v
@@ -13,8 +14,8 @@ CSV files that record what a reviewer decided about it.
         |
         |  ReviewStore.record()         approve / reject / reset, payment processed
         v
-    123-reviews/review_log.csv          append-only, one row per event
-    123-reviews/review_status.csv       the review sheet: one row per pump cycle
+    120-raw/labelling-app-reviews/review_log.csv     append-only, one row per event
+    120-raw/labelling-app-reviews/review_status.csv  the review sheet: one row per pump cycle
 
 THE REVIEW MODEL
 ----------------
@@ -78,16 +79,16 @@ voided can move a cycle's due date, and a decision logged under the old
 item_id no longer matches any item. ``ReviewStore.orphaned()`` lists such
 item_ids so the app can flag them; the log rows themselves are never touched.
 
-``121-clean/`` is rewritten by every pipeline run, so reviews live in a sibling
+``123-clean/`` is rewritten by every pipeline run, so reviews live in a sibling
 folder the pipeline never touches. review_app.py reads the Box copy of
-121-clean and writes to Box ``12-avni/123-reviews/`` by default.
+123-clean and writes to Box ``12-avni/120-raw/labelling-app-reviews/`` by default.
 
 USAGE
 -----
     from avni_pipeline import review
 
-    model = review.build_review("1-data/12-avni/121-clean")
-    store = review.ReviewStore("1-data/12-avni/123-reviews")
+    model = review.build_review("1-data/12-avni/123-clean")
+    store = review.ReviewStore("1-data/12-avni/120-raw/labelling-app-reviews")
     store.record(item_id, "rejected", "no survey this week", "reviewer-a", model)
 """
 
@@ -97,7 +98,7 @@ import os
 import threading
 import uuid
 
-from . import media
+from . import layout, media
 from .concepts import SURVEY
 
 LOG_NAME = "review_log.csv"
@@ -184,33 +185,33 @@ def review_period(day):
 # Submissions
 # --------------------------------------------------------------------------- #
 
-def present_media(clean_dir):
-    """File names of the photos actually on disk in ``<clean_dir>/media/``.
+def present_media(media_dir):
+    """File names of the photos actually on disk in ``media_dir``.
 
     Checks the folder, not ``_media_manifest.csv``. sync_box.py copies into Box
-    without deleting, so Box's media/ keeps every photo any earlier build
+    without deleting, so Box's 120-raw/media/ keeps every photo any earlier build
     downloaded -- including ones since purged from S3, which the latest
     manifest records as failed.
     """
-    media_dir = os.path.join(clean_dir, "media")
-    if not os.path.isdir(media_dir):
+    if not media_dir or not os.path.isdir(media_dir):
         return set()
     return {name for name in os.listdir(media_dir)
             if not name.startswith(("_", ".")) and not name.endswith(".part")
             and os.path.splitext(name)[1].lower() in media.MEDIA_EXT}
 
 
-def load_submissions(clean_dir):
+def load_submissions(clean_dir, media_dir=None):
     """Every completed encounter in ``clean_dir``, oldest first, with its answers.
 
     Each submission is a plain dict of the encounter's identifying columns and
     ``answers``: one entry per question in form order, multi-selects joined,
     photo answers resolved to local media file names (``photos``) where the
-    file is in media/ and counted as missing (``photos_missing``) where not.
+    file is in ``media_dir`` and counted as missing (``photos_missing``) where
+    not. ``media_dir`` defaults to ``layout.media_next_to(clean_dir)``.
     """
-    on_disk = present_media(clean_dir)
+    on_disk = present_media(media_dir or layout.media_next_to(clean_dir))
     answers = {}
-    for obs in _read_csv(os.path.join(clean_dir, "observations_long.csv")):
+    for obs in _read_csv(os.path.join(clean_dir, layout.table_file("observations_long"))):
         by_concept = answers.setdefault(obs["encounter_id"], {})
         entry = by_concept.setdefault(obs["concept_name"], {
             "question": obs["concept_name"], "values": [], "photos": [],
@@ -225,7 +226,7 @@ def load_submissions(clean_dir):
             entry["values"].append(obs.get("value_text") or "")
 
     submissions = []
-    for enc in _read_csv(os.path.join(clean_dir, "encounters.csv")):
+    for enc in _read_csv(os.path.join(clean_dir, layout.table_file("encounters"))):
         if enc.get("status") != "completed" or enc.get("voided") == "1":
             continue
         submissions.append({
@@ -300,23 +301,23 @@ def rolling_cycles(start, surveys, as_of, cycle_days=CYCLE_DAYS):
     return cycles
 
 
-def build_review(clean_dir, cycle_days=CYCLE_DAYS):
+def build_review(clean_dir, cycle_days=CYCLE_DAYS, media_dir=None):
     """Everything the UI shows: pumps, review periods and review items.
 
     Needs ``pump_schedule.csv`` (written by the pipeline since the pump
     schedule table was added); raises ``ReviewError`` without it.
     """
-    pumps = _read_csv(os.path.join(clean_dir, "pump_schedule.csv"))
+    pumps = _read_csv(os.path.join(clean_dir, layout.table_file("pump_schedule")))
     if not pumps:
         raise ReviewError(
-            f"no pump_schedule.csv in {clean_dir}: rebuild the tables with the "
+            f"no {layout.table_file('pump_schedule')} in {clean_dir}: rebuild the tables with the "
             "current pipeline (python3 Main.py tables) and publish them.")
     as_of = _date(pumps[0]["as_of_date"])
     if as_of is None:
         raise ReviewError("pump_schedule.csv has no as_of_date (the pull time is unknown)")
 
     by_subject = {}
-    for sub in load_submissions(clean_dir):
+    for sub in load_submissions(clean_dir, media_dir):
         by_subject.setdefault(sub["subject_id"], []).append(sub)
 
     items, unscheduled = [], []

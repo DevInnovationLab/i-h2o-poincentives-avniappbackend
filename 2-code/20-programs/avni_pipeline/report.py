@@ -19,9 +19,9 @@ USAGE
 -----
     from avni_pipeline import report
 
-    CLEAN = "1-data/12-avni/121-clean"
-    report.write_report(tables, CLEAN + "/report.html")          # from a TableSet
-    report.write_report(emit_csv.read_tables(CLEAN), CLEAN + "/report.html")
+    CLEAN = "1-data/12-avni/123-clean"
+    report.write_report(tables, CLEAN + "/labelling-app-report.html")          # from a TableSet
+    report.write_report(emit_csv.read_tables(CLEAN), CLEAN + "/labelling-app-report.html")
 """
 
 import datetime
@@ -357,7 +357,7 @@ HTML_TEMPLATE = r"""<!doctype html>
   </div>
 
   <div class="card" style="margin-bottom:14px">
-    <h2>Operator consistency <span class="sub">(from operators.csv; gap CV = steadiness, lower is steadier)</span></h2>
+    <h2>Operator consistency <span class="sub">(from labelling-app-operators.csv; gap CV = steadiness, lower is steadier)</span></h2>
     <div class="scroll"><table>
       <thead><tr><th>Operator</th><th class="num">Submissions</th><th class="num">Surveys</th>
         <th class="num">Pumps</th><th class="num">Active days</th><th class="num">Mean gap (d)</th>

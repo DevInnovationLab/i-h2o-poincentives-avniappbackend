@@ -1,11 +1,11 @@
-# 123-reviews
+# labelling-app-reviews
 
 Reviewer decisions on submissions, written by the review UI
 (`python3 Main.py review`). **The one folder under `12-avni/` that holds human
 input rather than derived data.**
 
-The pipeline never writes here, and `121-clean/` is never used for this,
-because `121-clean/` is overwritten on every run. Decisions are keyed on the
+The pipeline never writes here, and `123-clean/` is never used for this,
+because `123-clean/` is overwritten on every run. Decisions are keyed on the
 pump and cycle due date for a cycle, and on the Avni `encounter_id` for a form
 outside the cycles. Form ids are stable across pulls. Cycle due dates follow
 Avni's rolling schedule (next due = submission + 5 days), so an edited or
@@ -17,7 +17,7 @@ it; the decision stays in the log, and the app reports how many are detached.
 | File | Grain | Rule |
 |---|---|---|
 | `review_log.csv` | one row per decision event | **Append-only.** The system of record. A changed mind is a new row, never an edit. |
-| `review_status.csv` | the review sheet: one row per pump per 5-day cycle | **Rebuilt on every decision** from the log plus `121-clean/`. The file to open in Excel or import into Google Sheets. Safe to delete; it is regenerated. |
+| `review_status.csv` | the review sheet: one row per pump per 5-day cycle | **Rebuilt on every decision** from the log plus `123-clean/`. The file to open in Excel or import into Google Sheets. Safe to delete; it is regenerated. |
 | `image_labels.csv` | one row per photo-labelling event | **Append-only**, like the review log. The current label of a photo is its latest row; an empty label clears it. |
 | `label_options.json` | the label choices offered per photo | **Optional, hand-written.** Without it the app offers its default labels. See `avni_pipeline/image_labels.py`. |
 
@@ -34,12 +34,12 @@ view, and any edits to it are lost on the next decision.
 ## Box path
 
 ```
-<AVNI_BOX_ROOT>/123-reviews/
+<AVNI_BOX_ROOT>/120-raw/labelling-app-reviews/
 ```
 
 **Box is where this folder lives.** The UI writes straight to
-`<AVNI_BOX_ROOT>/123-reviews/` by default, whichever tables it is reading, and
-refuses to start if Box Drive is not mounted. The local `1-data/12-avni/123-reviews/`
+`<AVNI_BOX_ROOT>/120-raw/labelling-app-reviews/` by default, whichever tables it is reading, and
+refuses to start if Box Drive is not mounted. The local `1-data/12-avni/120-raw/labelling-app-reviews/`
 is normally empty. `Main.py box` does not publish this folder; it does not need to.
 
 Box Drive syncs files, it does not merge them. If two people record decisions

@@ -2,19 +2,19 @@
 
 The nine analysis tables written by
 `2-code/21-wrangling/21-12-avni/avni_to_tables.py` into an output directory (and published
-to Box `12-avni/121-clean/`). This file is the hand-written, PII-free schema
+to Box `12-avni/123-clean/`). This file is the hand-written, PII-free schema
 reference: it is derived from the column declarations in
 `2-code/20-programs/avni_pipeline/transform.py` and the concept map in
 `2-code/20-programs/avni_pipeline/concepts.py`, which are the code that actually
 emits the columns.
 
-> **The authoritative, run-specific dictionary is `data_dictionary.csv`, inside
-> the output directory (Box `12-avni/121-clean/`) — not this file.** Every run
+> **The authoritative, run-specific dictionary is `labelling-app-data_dictionary.csv`, inside
+> the output directory (Box `12-avni/123-clean/`) — not this file.** Every run
 > regenerates it with one row per column of every table, including the one-hot
 > indicator columns that only exist when the matching answer was selected. It is
 > not published here because it carries an `example` column populated from live
 > field rows, which is real study data. **This file therefore contains no example
-> values.** When the two disagree, `data_dictionary.csv` for that run wins.
+> values.** When the two disagree, `labelling-app-data_dictionary.csv` for that run wins.
 
 ---
 
@@ -40,7 +40,7 @@ emits the columns.
 
 Every table obeys the same rules. They are implemented once, in
 `2-code/20-programs/avni_pipeline/emit_csv.py`, and restated in
-`data_dictionary.csv`.
+`labelling-app-data_dictionary.csv`.
 
 | Rule | Detail |
 |---|---|
@@ -48,13 +48,13 @@ Every table obeys the same rules. They are implemented once, in
 | **Missing** | An **empty cell**. Never a sentinel like `-1` or `0`, which a model would read as data. An empty `bool01` means "not asked / not applicable", which is not the same as `0`. |
 | **Datetimes** | ISO 8601 in **UTC**, seconds precision, with a trailing `Z`. |
 | **Dates** | ISO 8601 `yyyy-mm-dd`, and **always the local (India) calendar date** in the run's timezone — never the UTC date part. Avni sends schedule dates as local midnight expressed in UTC (an India date arrives as `18:30Z` on the *previous* UTC day); the pipeline converts such timestamps to the run timezone before taking the date. A source value that is already a bare `yyyy-mm-dd` is a calendar date and is kept as-is. Every `date` column is therefore marked *local* below. |
-| **Local calendar fields** | Columns marked *local* (every `date`, plus `completed_hour`, `completed_iso_week`, …) are computed in the run's timezone, recorded as `timezone` in `_manifest.json` (default `Asia/Kolkata`, set with `--tz`). Datetimes stay UTC. Never mix the two in arithmetic. |
+| **Local calendar fields** | Columns marked *local* (every `date`, plus `completed_hour`, `completed_iso_week`, …) are computed in the run's timezone, recorded as `timezone` in `labelling-app-manifest.json` (default `Asia/Kolkata`, set with `--tz`). Datetimes stay UTC. Never mix the two in arithmetic. |
 | **Times of day** | `HH:MM` strings as the operator entered them (local clock), each paired with a `*_minutes` integer (minutes since local midnight) for modelling. |
 | **Lists** | Pipe-joined (`\|`) in a single cell. |
 | **IDs** | Always strings (uuids), never coerced to numbers. |
 | **Units** | In the column name: `_mg_l`, `_inr`, `_count`, `_minutes`, `_days`, `_hours`. |
 | **Row and column order** | Stable and declared, not derived, so re-runs diff cleanly. |
-| **Voided records** | Excluded from the analysis tables and written to `_voided/*.csv` with a `voided` column. Nothing is deleted silently. |
+| **Voided records** | Excluded from the analysis tables and written to `labelling-app-voided/*.csv` with a `voided` column. Nothing is deleted silently. |
 | **Planned encounters** | Scheduled-but-not-submitted encounters stay in `encounters` with `status = planned` and are excluded from the fact tables unless the run used `--include-planned`. |
 | **Flags, not filters** | Implausible values are kept and marked with a `*_flag` boolean. The pipeline never drops a row for being odd. |
 
@@ -96,7 +96,7 @@ foreign key to the survey the form is about (`grievance_target_found` says
 whether that survey is present in this export). Both forms ask the same
 survey-picker question, so it is the same column in both.
 
-Encounter types with no fact table are listed in `_quality_report.md`; an
+Encounter types with no fact table are listed in `labelling-app-quality_report.md`; an
 unmapped type seen only on voided encounters (a test form voided in Admin) is
 listed there as ignored and raises no warning, because voided records never
 reach a fact table.
@@ -126,7 +126,7 @@ without a join.
 ## `subjects`
 
 **Grain: one row per subject (pump).** Voided subjects are in
-`_voided/subjects_voided.csv` instead.
+`labelling-app-voided/labelling-app-subjects_voided.csv` instead.
 
 | Column | dtype | Unit | Source | Meaning |
 |---|---|---|---|---|
@@ -158,7 +158,7 @@ without a join.
 **Grain: one row per encounter, of every type** (surveys, grievances,
 payment-rate changes and any unmapped type), **and of every status** (completed,
 planned, cancelled). This is the spine: the fact tables are subsets of it,
-widened per form. Voided encounters are in `_voided/encounters_voided.csv`.
+widened per form. Voided encounters are in `labelling-app-voided/labelling-app-encounters_voided.csv`.
 
 | Column | dtype | Unit | Source | Meaning |
 |---|---|---|---|---|
@@ -205,7 +205,7 @@ one row; a multi-select explodes to one row per selected value, numbered by
 This is the tidy, schema-agnostic backbone the wide fact tables are derived from,
 and the safety net for concepts the pipeline does not yet map: an unmapped
 concept still lands here with an empty `concept_column` and is counted in
-`_quality_report.md`.
+`labelling-app-quality_report.md`.
 
 | Column | dtype | Unit | Source | Meaning |
 |---|---|---|---|---|
@@ -338,10 +338,10 @@ The curated names for the answers seen so far live in `INDICATOR_NAMES` in
 `concepts.py`, and **every curated column exists on every run** whether or not the
 answer was selected, so the schema is stable across runs. An answer that is *not*
 in that map still gets a column, named `<prefix>_<slugified answer>`, and is
-reported as an unmapped answer in `_quality_report.md` — a new coded answer in
+reported as an unmapped answer in `labelling-app-quality_report.md` — a new coded answer in
 the Avni form is surfaced, never silently lost. Because the uncurated columns
 depend on the data, the full indicator list for a given run is in that run's
-`data_dictionary.csv`.
+`labelling-app-data_dictionary.csv`.
 
 ---
 
@@ -422,7 +422,7 @@ survey encounters at all. Built from every non-voided survey encounter in
 versions) **of any status** — planned encounters are always included here, with
 or without `--include-planned`, which only affects the fact tables. Survey
 encounters on a voided or non-Pump subject are not counted (the number is in
-`_manifest.json` under `quality.pump_schedule`).
+`labelling-app-manifest.json` under `quality.pump_schedule`).
 
 **How Avni schedules surveys.** Each pump has a chain of survey encounters. The
 first is created when the pump is registered; each submission creates the next
@@ -437,11 +437,11 @@ planned survey. The schedule rule itself is not exposed by the external API;
 this table describes only its observable result.
 
 **Reference time.** Every "as of" column is evaluated at the snapshot's pull
-time (`_manifest.json` `source.pulled_at`), converted to the run timezone for
+time (`labelling-app-manifest.json` `source.pulled_at`), converted to the run timezone for
 dates — never the wall clock — so rebuilding from the same raw snapshot gives
 the same table. A merged raw file (several pulls folded into one, whose `meta`
 has `first_pulled_at` / `last_merged_at` instead of `pulled_at`) is evaluated
-at `last_merged_at`, and `_quality_report.md` says so under Notes. The value
+at `last_merged_at`, and `labelling-app-quality_report.md` says so under Notes. The value
 used is recorded in the manifest as `source.as_of_at`, and the meta key it came
 from as `source.as_of_source` (`pulled_at` or `last_merged_at`). If neither is
 present, the as-of columns, `n_surveys_missed`, `days_since_last_completed` and
@@ -473,7 +473,7 @@ Rows are sorted by `state`, `district`, `village`, `subject_name`, `subject_id`.
 | `n_surveys_completed` | int | count | derived | Survey encounters with `status = completed`. |
 | `n_surveys_cancelled` | int | count | derived | Survey encounters with `status = cancelled`. |
 | `n_open_planned` | int | count | derived | Survey encounters with `status = planned` (neither submitted nor cancelled). Normally 1; 0 means the chain has ended or never started. |
-| `multiple_open_planned` | bool01 | | derived | 1 if `n_open_planned > 1` — unexpected under the scheduling behaviour above; also counted in `_quality_report.md` warnings. |
+| `multiple_open_planned` | bool01 | | derived | 1 if `n_open_planned > 1` — unexpected under the scheduling behaviour above; also counted in `labelling-app-quality_report.md` warnings. |
 | `n_surveys_missed` | int | count | derived | Planned surveys that are overdue as of `as_of_date` (overdue rule above). Surveys submitted late are *not* missed; see `n_on_time`. |
 | `n_on_time` | int | count | derived | Completed surveys with `encounters.is_on_time = 1`. |
 | `on_time_rate` | float | ratio | derived | `n_on_time` / completed surveys with a known `is_on_time` (i.e. with a schedule). Empty when there are none. |
@@ -505,12 +505,12 @@ Written alongside the nine tables in the same output directory.
 
 | File | Grain | What it is |
 |---|---|---|
-| `data_dictionary.csv` | 1 row per column of every table | `table, column, dtype, unit, source_concept, description, example`. **The authoritative dictionary for that run**, including every indicator column actually emitted. Its `example` column holds real values, so it stays in Box. |
-| `_manifest.json` | — | Run metadata: when the pull happened, server, API version, options used (timezone, `include_planned`, one-hot, grace days), the pump-schedule reference time (`source.as_of_at`, `source.as_of_source`) and per-table row counts. The record of which pull and which options produced the outputs. |
-| `_quality_report.md` | — | Data-quality summary: unmapped concepts, unmapped coded answers, encounter types with no fact table, orphan grievance and payment-issue targets, duplicate ids, the `*_flag` counts, warnings, and notes on the input (a merged raw file, a raw file without approval statuses). Read this before modelling. |
-| `_voided/subjects_voided.csv` | 1 row per voided subject | Tombstoned subjects, same columns as `subjects`, with `voided = 1`. Only written when there are any. |
-| `_voided/encounters_voided.csv` | 1 row per voided encounter | Tombstoned encounters, same columns as `encounters`. Only written when there are any. |
-| `encounters_wide.csv` | 1 row per encounter | Optional convenience export (`--big-table`): every concept as a column, sparse across form types. Derived from the tables above, never the source of truth. |
-| `report.html` | — | Self-contained interactive report over the same tables; no CDN, no external assets. |
+| `labelling-app-data_dictionary.csv` | 1 row per column of every table | `table, column, dtype, unit, source_concept, description, example`. **The authoritative dictionary for that run**, including every indicator column actually emitted. Its `example` column holds real values, so it stays in Box. |
+| `labelling-app-manifest.json` | — | Run metadata: when the pull happened, server, API version, options used (timezone, `include_planned`, one-hot, grace days), the pump-schedule reference time (`source.as_of_at`, `source.as_of_source`) and per-table row counts. The record of which pull and which options produced the outputs. |
+| `labelling-app-quality_report.md` | — | Data-quality summary: unmapped concepts, unmapped coded answers, encounter types with no fact table, orphan grievance and payment-issue targets, duplicate ids, the `*_flag` counts, warnings, and notes on the input (a merged raw file, a raw file without approval statuses). Read this before modelling. |
+| `labelling-app-voided/labelling-app-subjects_voided.csv` | 1 row per voided subject | Tombstoned subjects, same columns as `subjects`, with `voided = 1`. Only written when there are any. |
+| `labelling-app-voided/labelling-app-encounters_voided.csv` | 1 row per voided encounter | Tombstoned encounters, same columns as `encounters`. Only written when there are any. |
+| `labelling-app-encounters_wide.csv` | 1 row per encounter | Optional convenience export (`--big-table`): every concept as a column, sparse across form types. Derived from the tables above, never the source of truth. |
+| `labelling-app-report.html` | — | Self-contained interactive report over the same tables; no CDN, no external assets. |
 | `media/` | — | Field photos downloaded by `--fetch-media` / `fetch_media.py`, plus `_media_manifest.csv` mapping each S3 URL to its local copy, byte size and sha256. |
-| `_raw.json` | — | The raw API snapshot a run was built from, when `--save-raw` was used. Archived append-only into Box `12-avni/120-raw/`. |
+| `labelling-app-pull_<UTC>.json` | — | The raw API snapshot a run was built from, when `--save-raw` was used. Lives in `120-raw/`, append-only (not in the tables folder). |

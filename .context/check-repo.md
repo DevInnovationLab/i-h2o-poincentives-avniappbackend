@@ -48,7 +48,7 @@ Stage your changes first; these check what is actually staged.
 
    ```bash
    # Build the vocabulary from Box (requires Box access; nothing is committed)
-   FIX=~/Library/CloudStorage/Box-Box/12-avni/122-fixtures/subject_trees
+   FIX=~/Library/CloudStorage/Box-Box/12-avni/archive/122-fixtures/subject_trees
    { grep -h '^SUBJECT' "$FIX"/*.txt | sed 's/^SUBJECT *//; s/ *\[.*//'
      grep -ho 'Village=[^,]*\|Gram Panchayat=[^,]*\|Block=[^,]*\|District=[^,]*' \
           "$FIX"/*.txt | cut -d= -f2
@@ -168,7 +168,7 @@ Stage your changes first; these check what is actually staged.
 
 10. **Documentation follows the code.** If you changed an output table, a
     column or an encoding rule, update
-    `1-data/12-avni/121-clean/121-clean.md` and the relevant file under
+    `1-data/12-avni/123-clean/123-clean.md` and the relevant file under
     `4-documentation/41-data-dictionaries/` in the same PR.
 
 ---

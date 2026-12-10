@@ -40,14 +40,14 @@ If it says expired or not a JWT, ask for a fresh token.
 ```bash
 STAMP=$(date -u +%Y%m%dT%H%M%SZ)
 AVNI_AUTH_TOKEN='<token>' python3 Main.py tables \
-    --out 1-data/12-avni/121-clean/ \
-    --save-raw 1-data/12-avni/120-raw/pull_${STAMP}.json
+    --out 1-data/12-avni/123-clean/ \
+    --save-raw 1-data/12-avni/120-raw/labelling-app-pull_${STAMP}.json
 python3 Main.py logs
 ```
 
-- `tables` rewrites `121-clean/` and saves the raw snapshot with approvals.
-  `logs` needs no token. It reads the newest `120-raw/pull_*.json` and writes
-  `121-clean/review_logs/{submission,followup,approval}_log_<as-of>.csv`.
+- `tables` rewrites `123-clean/` and saves the raw snapshot with approvals.
+  `logs` needs no token. It reads the newest `120-raw/labelling-app-pull_*.json` and writes
+  `123-clean/labelling-app-review_logs/{submission,followup,approval}_log_<as-of>.csv`.
 - If `logs` reports `approvals_error`, the token's user lacks the approve
   privilege. Tell the user; don't retry with a different account on your own.
 - A 401 means the token expired or is malformed. A 500 usually means it is the
@@ -75,7 +75,7 @@ How the sheet is built (details are in the script's docstring):
 - **Valid submission:** a cycle whose `review_status` is exactly `approved` in
   Avni. Pending, rejected, missed and in-progress cycles are not paid.
 - **Amount:** INR per valid cycle, using the rate for the pump's state in force on
-  the submission date, from `fact_payment_rate.csv` (Andhra Pradesh and Odisha
+  the submission date, from `labelling-app-fact_payment_rate.csv` (Andhra Pradesh and Odisha
   each have their own rate). `--rate N` forces a flat amount.
 - **"Valid cycles" sheet:** lists every paid cycle so the totals can be checked.
 

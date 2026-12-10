@@ -85,3 +85,14 @@ env/
 !1-data/**/
 !1-data/**/*.md
 !1-data/**/.gitkeep
+# ... but not the pipeline's own markdown outputs (labelling-app-quality_report.md,
+# and older builds' _quality_report.md / any _*.md): they are generated from
+# live rows, not sidecars. Sidecars are named after their folder; the only
+# labelling-app-* sidecar is the one for the labelling-app-reviews/ folder.
+1-data/**/_*.md
+1-data/**/labelling-app-*.md
+!1-data/12-avni/120-raw/labelling-app-reviews/labelling-app-reviews.md
+# ... and nothing under an archive/ folder, whatever its type: it is retired
+# data mirrored from Box, and archived builds carry their own _*.md reports.
+1-data/**/archive/**/*.md
+!1-data/12-avni/archive/archive.md

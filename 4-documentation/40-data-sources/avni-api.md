@@ -138,7 +138,7 @@ then makes one small live call — the fastest way to tell a bad token from a ba
 request. It is a manual check, not an automatic one: the only token check the
 client makes before a call is `exp` (it refreshes an expired token), and
 `pull.py` decodes the token only at the end of a pull, to record `token_user` in
-`_manifest.json`.
+`labelling-app-manifest.json`.
 
 Id tokens **expire in ~1 hour** — after that you get **401**; re-grab (method a)
 or let `AvniClient.token()` refresh (method b). A full-org pull can outlive a
@@ -162,7 +162,7 @@ variable always wins over the file.
 | `AVNI_PASSWORD` | Cognito password (auth method b) | — | `avni_auth.py` |
 | `AVNI_COGNITO_CLIENT_ID` | Cognito app client id | `1d6rgvitjsfoonlkbm07uivgmg` | `avni_auth.py` |
 | `AVNI_COGNITO_REGION` | Cognito region | `ap-south-1` | `avni_auth.py` |
-| `AVNI_BOX_ROOT` | Local Box Drive mount to publish into | (a default path) | `sync_box.py` |
+| `AVNI_BOX_ROOT` | Local Box Drive mount of the `12-avni` folder | `~/Library/CloudStorage/Box-Box/12-avni` | `avni_pipeline/layout.py` (`Main.py box`, `review`, `sheets`) |
 
 The Cognito credential vars must belong to the **same instance** as `AVNI_SERVER`.
 Only `AVNI_AUTH_TOKEN` and `AVNI_PASSWORD` are secrets; keep them in `.env`,
@@ -200,7 +200,7 @@ its `observations` keys are the live concept names.
 Because concept names are the join between the API and our columns, renaming a
 concept in the Admin app silently changes the API payload. The concept→column map
 lives in `2-code/20-programs/avni_pipeline/concepts.py`, and any concept it does
-not know still lands in `observations_long.csv` with an empty `concept_column`
+not know still lands in `labelling-app-observations_long.csv` with an empty `concept_column`
 and is counted in the quality report — nothing is dropped silently.
 
 ---
@@ -250,7 +250,7 @@ and stitch by `Subject ID` / `Enrolment ID`.
 > `/api/encounters?subjectId=` and returns org-wide encounters. Attribute every
 > encounter by its **own `"Subject ID"`**, client-side, with the subject
 > document's `encounters[]` uuid list only as a fallback. `pull.py` does this and
-> records which path was used in the `attribution` column of `encounters.csv`.
+> records which path was used in the `attribution` column of `labelling-app-encounters.csv`.
 
 ### "Completed visits" screen → API mapping
 
@@ -376,7 +376,7 @@ This repo only ever reads; the write endpoints are listed for completeness.
 `Relative external ID`, `Enter date`, `Exit date`.
 
 **Audit**: `Created at`, `Last modified at`, `Created by`, `Last modified by`.
-These usernames are how `operators.csv` exists at all — there is no user
+These usernames are how `labelling-app-operators.csv` exists at all — there is no user
 endpoint. On encounters the submitter is `Last modified by` (falling back to
 `Created by` when it is missing); see the
 ["Completed visits" mapping](#completed-visits-screen--api-mapping) for why.
@@ -401,9 +401,12 @@ presigned URL, which is then downloaded.
 
 Presigned URLs **expire** — treat them as ephemeral and never write them into the
 analysis tables. The CSVs keep the stable S3 URL; the local copies are recorded
-in `media/_media_manifest.csv` (`s3_url` → local path, bytes, sha256), and only
-`report.html` is rewritten to relative `media/` paths so a shared folder renders
-without credentials.
+in `120-raw/media/_media_manifest.csv` (`s3_url` → `media/<file>`, bytes,
+sha256), and only `labelling-app-report.html` is rewritten, to paths relative to the report
+(`../120-raw/media/<file>` from `123-clean/`), so the shared folder renders
+without credentials. The photos sit beside the raw snapshots, not the tables:
+they are downloaded once and kept, and the folder is shared with the R
+pipeline.
 
 ---
 
@@ -418,12 +421,13 @@ without credentials.
 | `2-code/20-programs/avni_pipeline/emit_csv.py` | Writes the table set to CSV (and reads it back), plus the data dictionary, manifest and quality report. |
 | `2-code/20-programs/avni_pipeline/report.py` | Builds the self-contained interactive HTML report (no CDN, no external assets). |
 | `2-code/20-programs/avni_pipeline/media.py` | Resolves the private S3 photo URLs through `GET /media/signedUrl` and downloads them. |
+| `2-code/20-programs/avni_pipeline/layout.py` | The folder layout of `12-avni/` (Box and the local mirror): `120-raw/`, `120-raw/media/`, `120-raw/labelling-app-reviews/`, `123-clean/`. |
 | `2-code/21-wrangling/21-12-avni/avni_to_tables.py` | **Pipeline entry point.** Avni API → tidy CSV tables → HTML report. Three sources: `api`, `raw`, `csv`. |
-| `2-code/21-wrangling/21-12-avni/fetch_media.py` | Standalone CLI over `media.py`: localise the photos for an output directory that already exists, and repoint the report at them. |
-| `2-code/21-wrangling/21-12-avni/sync_box.py` | Standalone CLI: publish an output directory (and its raw snapshot) to Box. **The only place Box paths appear.** |
+| `2-code/21-wrangling/21-12-avni/fetch_media.py` | Standalone CLI over `media.py`: localise the photos for a tables directory that already exists (into `120-raw/media/`), and repoint the report at them. |
+| `2-code/21-wrangling/21-12-avni/sync_box.py` | Standalone CLI: publish the local build (tables, photos, raw snapshot) to Box. Never deletes, never writes the R pipeline's files. |
 
 The three sources of `avni_to_tables.py`: `api` hits the live API, `raw` replays a
-saved `_raw.json` snapshot, and `csv` re-renders the report from tables already on
+saved `labelling-app-pull_<UTC>.json` snapshot, and `csv` re-renders the report from tables already on
 disk. Only `api` needs credentials.
 
 ### `avni_auth.py` — the reusable client
@@ -462,45 +466,50 @@ Cognito credentials.
 export AVNI_SERVER="https://app.avniproject.org"
 export AVNI_AUTH_TOKEN="$(pbpaste)"        # after the copy(...) snippet above
 
-# via the repo entry point
-python3 Main.py tables --out data/ --subject-type Pump
+# via the repo entry point (--out defaults to 1-data/12-avni/123-clean)
+python3 Main.py tables --subject-type Pump
 
 # or calling the script directly
-python3 2-code/21-wrangling/21-12-avni/avni_to_tables.py --out data/                      # all subject types
-python3 2-code/21-wrangling/21-12-avni/avni_to_tables.py --out data/ --subject-type Pump  # just pumps
+python3 2-code/21-wrangling/21-12-avni/avni_to_tables.py                                  # all subject types
+python3 2-code/21-wrangling/21-12-avni/avni_to_tables.py --subject-type Pump              # just pumps
 
-python3 2-code/21-wrangling/21-12-avni/avni_to_tables.py --source raw --input data/_raw.json --out data/
-python3 2-code/21-wrangling/21-12-avni/avni_to_tables.py --source csv --input data/       # re-render HTML only
-python3 2-code/21-wrangling/21-12-avni/avni_to_tables.py --out data/ --fetch-media        # + localise the photos
+python3 2-code/21-wrangling/21-12-avni/avni_to_tables.py --source raw --input 1-data/12-avni/120-raw/labelling-app-pull_<UTC>.json
+python3 2-code/21-wrangling/21-12-avni/avni_to_tables.py --source csv                     # re-render HTML only
+python3 2-code/21-wrangling/21-12-avni/avni_to_tables.py --fetch-media                    # + localise the photos
 ```
 
 Narrow with `--subject-type` to speed a pull up. Add `--save-raw` to keep the
 snapshot the run was built from — that snapshot is the only reproducible record
 of a pull, since the API only ever shows "now".
 
-`--fetch-media` downloads the field photos into `<out>/media/` and points the
+`--fetch-media` downloads the field photos into `--media` (default the
+`120-raw/media/` next to `--out`) and points the
 report at the local copies. It runs **after** the CSVs and the report are on disk
 — that is where the photo URLs are read from and where the rewrite happens — and
 an auth failure there is reported without losing the tables (the run just exits
-non-zero; `fetch_media.py --dir <out>` retries).
+non-zero; `Main.py media --dir <out>` retries).
 
 ### Publishing to Box
 
 ```bash
-python3 2-code/21-wrangling/21-12-avni/sync_box.py --dir data/ --raw data/_raw.json   # --dry-run first
+python3 Main.py box --dry-run     # then without --dry-run
 ```
 
 | Box folder | Rule |
 |---|---|
-| `12-avni/120-raw/pull_<UTC>.json` | **Append-only.** A pull can never be reproduced, so a snapshot is never overwritten; a same-named file with different bytes is refused, not replaced. |
-| `12-avni/121-clean/` | **Overwritten every run.** Everything in it is derived from a snapshot by code; the `_manifest.json` inside records which pull and which options produced it. |
+| `12-avni/120-raw/labelling-app-pull_<UTC>.json` | **Append-only.** A pull can never be reproduced, so a snapshot is never overwritten; a same-named file with different bytes is refused, not replaced. |
+| `12-avni/120-raw/media/` | **Add-only.** New photos are copied; a file already there is left alone. |
+| `12-avni/123-clean/` | **Our files overwritten every run.** Everything we write is derived from a snapshot by code; the `labelling-app-manifest.json` inside records which pull and which options produced it. |
 
-Box paths live *only* in `sync_box.py`. `avni_pipeline/` stays
-transport-agnostic: the pipeline writes a local directory and knows nothing about
-where it is published, so replacing Box with S3 or a data repo is a second
-standalone script rather than an edit to `emit_csv.py`. Copies go via a `.part`
+The folder shares Box with a colleague's R pipeline (`120-raw/avni_raw.json`,
+`122-tidy/`, `124-constructed/`, `123-clean/*.rds`); `sync_box.py` never
+writes, overwrites or deletes those. Folder names live in
+`avni_pipeline/layout.py`; the pipeline proper (`transform`, `emit_csv`,
+`report`) writes to whatever directory it is given and knows nothing about Box,
+so replacing Box with S3 or a data repo is a second standalone script rather
+than an edit to `emit_csv.py`. Copies go via a `.part`
 file inside the destination and are renamed into place, because Box syncs
-whatever appears in the folder — including a half-written `report.html`.
+whatever appears in the folder — including a half-written `labelling-app-report.html`.
 
 ---
 
@@ -528,7 +537,7 @@ API. The investigation and fix, for the record:
 
 This is why `avni_auth.py` has a self-check that prints the token claims
 (`python3 2-code/20-programs/avni_auth.py`), why `pull.py` records the token's
-user in `_manifest.json`, and why the scripts print a "500 is almost always the
+user in `labelling-app-manifest.json`, and why the scripts print a "500 is almost always the
 token" hint on failure.
 
 A second, subtler bug came from the server-side `?subjectId=` filter, which is
@@ -553,7 +562,7 @@ client-side join described under [Join keys](#join-keys).
 - **`/api/encounters?subjectId=` is ignored** — join client-side on the
   encounter's own `Subject ID`.
 - **Voided records are returned** — treat `Voided: true` as deleted in a sync.
-  They land in `_voided/*.csv` rather than being dropped.
+  They land in `labelling-app-voided/*.csv` rather than being dropped.
 - **`version` is a query param**, not a header.
 - **uuid vs External ID**: `/api/encounters?subjectId=` wants the **uuid**;
   `/api/programEnrolments?subject=` wants the **External ID** (+ `program`);
@@ -564,7 +573,7 @@ client-side join described under [Join keys](#join-keys).
 - **`Created by` on an encounter is not the submitter** — Avni creates the next
   scheduled visit when the previous one is submitted. Use `Last modified by`.
 - **Concept names are the schema.** Renaming a concept in the Admin app changes
-  the payload keys; the unmapped-concept count in `_quality_report.md` is the
+  the payload keys; the unmapped-concept count in `labelling-app-quality_report.md` is the
   early warning.
 
 ---
