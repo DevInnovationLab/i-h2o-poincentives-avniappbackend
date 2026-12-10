@@ -11,7 +11,7 @@ only: OAuth, Drive and Sheets are plain HTTPS calls.
               create one spreadsheet in it, one tab per table, values as text
 
 Used by the review app ("Export to Google Sheets" button) and by
-``Main.py sheets`` (21-wrangling/export_to_sheets.py).
+``Main.py sheets`` (21-wrangling/21-12-avni/export_to_sheets.py).
 
 SETUP (once per project)
 ------------------------

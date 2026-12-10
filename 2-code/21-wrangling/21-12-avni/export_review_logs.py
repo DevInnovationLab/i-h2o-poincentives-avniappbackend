@@ -31,11 +31,11 @@ import os
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, os.pardir, "20-programs"))
+sys.path.insert(0, os.path.join(HERE, os.pardir, os.pardir, "20-programs"))
 
 from avni_pipeline import pull, review_logs          # noqa: E402
 
-REPO_ROOT = os.path.abspath(os.path.join(HERE, os.pardir, os.pardir))
+REPO_ROOT = os.path.abspath(os.path.join(HERE, os.pardir, os.pardir, os.pardir))
 DEFAULT_DIR = os.path.join(REPO_ROOT, "1-data", "12-avni", "121-clean")
 DEFAULT_RAW_DIR = os.path.join(REPO_ROOT, "1-data", "12-avni", "120-raw")
 

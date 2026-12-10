@@ -15,7 +15,8 @@ repository** — see [Where the data lives](#where-the-data-lives).
 Main.py                  entry point: wraps the scripts in 2-code/
 1-data/12-avni/          local landing area for a pull (git-ignored, empty here)
 2-code/20-programs/      avni_auth.py (the API client) + avni_pipeline/ (the library)
-2-code/21-wrangling/     avni_to_tables.py, fetch_media.py, sync_box.py, review_app.py
+2-code/21-wrangling/     21-12-avni/: avni_to_tables.py, fetch_media.py, sync_box.py, review_app.py,
+                         export_review_logs.py, export_to_sheets.py
 3-output/31-notebooks/   analysis notebooks
 4-documentation/         data-source reference, data dictionaries, design docs
 ```
@@ -33,10 +34,10 @@ python3 Main.py tables --subject-type Pump \
     --save-raw 1-data/12-avni/120-raw/_raw.json
 
 # 3. download the field photos and repoint the report at local copies
-python3 2-code/21-wrangling/fetch_media.py --dir 1-data/12-avni/121-clean/
+python3 2-code/21-wrangling/21-12-avni/fetch_media.py --dir 1-data/12-avni/121-clean/
 
 # 4. publish to Box (always --dry-run first)
-python3 2-code/21-wrangling/sync_box.py --dry-run \
+python3 2-code/21-wrangling/21-12-avni/sync_box.py --dry-run \
     --dir 1-data/12-avni/121-clean/ --raw 1-data/12-avni/120-raw/_raw.json
 ```
 
@@ -90,7 +91,7 @@ ask the study lead.
 it, and no `.env`, should ever be committed: the tables carry operator usernames
 and pump locations, and the field photos are study data.
 
-`2-code/21-wrangling/sync_box.py` is the only place Box paths appear; the
+`2-code/21-wrangling/21-12-avni/sync_box.py` is the only place Box paths appear; the
 pipeline itself writes a local directory and knows nothing about where it is
 published.
 

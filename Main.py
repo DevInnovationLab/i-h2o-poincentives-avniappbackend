@@ -6,12 +6,12 @@ The single entry point for the pipeline (the Python counterpart of `Main.R` in
 the DIL R repos). It loads `.env`, puts the import root on `sys.path`, and
 dispatches to one of the command-line programs.
 
-    python3 Main.py tables [args]   ->  21-wrangling/avni_to_tables.main(args)
-    python3 Main.py media  [args]   ->  21-wrangling/fetch_media.main(args)
-    python3 Main.py box    [args]   ->  21-wrangling/sync_box.main(args)
-    python3 Main.py review [args]   ->  21-wrangling/review_app.main(args)
-    python3 Main.py logs   [args]   ->  21-wrangling/export_review_logs.main(args)
-    python3 Main.py sheets [args]   ->  21-wrangling/export_to_sheets.main(args)
+    python3 Main.py tables [args]   ->  21-wrangling/21-12-avni/avni_to_tables.main(args)
+    python3 Main.py media  [args]   ->  21-wrangling/21-12-avni/fetch_media.main(args)
+    python3 Main.py box    [args]   ->  21-wrangling/21-12-avni/sync_box.main(args)
+    python3 Main.py review [args]   ->  21-wrangling/21-12-avni/review_app.main(args)
+    python3 Main.py logs   [args]   ->  21-wrangling/21-12-avni/export_review_logs.main(args)
+    python3 Main.py sheets [args]   ->  21-wrangling/21-12-avni/export_to_sheets.main(args)
 
 Everything after the sub-command is passed straight through, so the underlying
 programs' own `--help` and options work unchanged:
@@ -30,7 +30,10 @@ import sys
 
 REPO_ROOT = os.path.dirname(os.path.abspath(__file__))
 PROGRAMS = os.path.join(REPO_ROOT, "2-code", "20-programs")
-WRANGLING = os.path.join(REPO_ROOT, "2-code", "21-wrangling")
+# Each data source gets its own subfolder under 21-wrangling/, numbered after
+# its 1-data/ folder (21-12-avni <-> 1-data/12-avni). Avni is the only source
+# today; add a line here for each new one.
+WRANGLING = os.path.join(REPO_ROOT, "2-code", "21-wrangling", "21-12-avni")
 
 # The import root (see AGENTS.md > The import contract). This is an entry
 # script, so adding to sys.path here is allowed; doing it inside the package

@@ -2,7 +2,7 @@
 """
 review_page.py
 --------------
-The single HTML page served by 21-wrangling/review_app.py. Like report.py it is
+The single HTML page served by 21-wrangling/21-12-avni/review_app.py. Like report.py it is
 dependency-free -- no CDN, no build step -- but unlike report.py it embeds no
 data: the page fetches everything from the local server at load time, so the
 template itself is safe to keep in the repository.

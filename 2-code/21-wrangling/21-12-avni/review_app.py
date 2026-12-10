@@ -65,7 +65,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, os.pardir, "20-programs"))
+sys.path.insert(0, os.path.join(HERE, os.pardir, os.pardir, "20-programs"))
 
 import urllib.parse                                     # noqa: E402
 

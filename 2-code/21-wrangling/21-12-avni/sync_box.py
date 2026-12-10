@@ -38,14 +38,14 @@ still fail to persist it.
 USAGE
 -----
     # publish tables + report + media, and archive the snapshot they came from
-    python3 2-code/21-wrangling/sync_box.py --dir 1-data/12-avni/121-clean --raw 1-data/12-avni/120-raw/_raw.json
+    python3 2-code/21-wrangling/21-12-avni/sync_box.py --dir 1-data/12-avni/121-clean --raw 1-data/12-avni/120-raw/_raw.json
 
     # show the plan, touch nothing
-    python3 2-code/21-wrangling/sync_box.py --dir 1-data/12-avni/121-clean --dry-run
+    python3 2-code/21-wrangling/21-12-avni/sync_box.py --dir 1-data/12-avni/121-clean --dry-run
 
     # somewhere else entirely (a test mount, a second Box account)
-    python3 2-code/21-wrangling/sync_box.py --dir 1-data/12-avni/121-clean --box-root /tmp/fakebox
-    AVNI_BOX_ROOT=/tmp/fakebox python3 2-code/21-wrangling/sync_box.py --dir 1-data/12-avni/121-clean
+    python3 2-code/21-wrangling/21-12-avni/sync_box.py --dir 1-data/12-avni/121-clean --box-root /tmp/fakebox
+    AVNI_BOX_ROOT=/tmp/fakebox python3 2-code/21-wrangling/21-12-avni/sync_box.py --dir 1-data/12-avni/121-clean
 
 Options: --raw-subdir (default 120-raw), --clean-subdir (default 121-clean),
 --quiet.

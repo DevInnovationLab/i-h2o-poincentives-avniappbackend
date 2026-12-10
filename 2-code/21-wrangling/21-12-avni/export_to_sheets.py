@@ -32,11 +32,11 @@ import os
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, os.path.join(HERE, os.pardir, "20-programs"))
+sys.path.insert(0, os.path.join(HERE, os.pardir, os.pardir, "20-programs"))
 
 from avni_pipeline import gdrive, sheet_export          # noqa: E402
 
-REPO_ROOT = os.path.abspath(os.path.join(HERE, os.pardir, os.pardir))
+REPO_ROOT = os.path.abspath(os.path.join(HERE, os.pardir, os.pardir, os.pardir))
 LOCAL = os.path.join(REPO_ROOT, "1-data", "12-avni")
 BOX_ROOT = os.path.expanduser(
     os.environ.get("AVNI_BOX_ROOT", "~/Library/CloudStorage/Box-Box/12-avni"))
