@@ -42,7 +42,17 @@ python3 Main.py box --dry-run
 python3 Main.py box
 ```
 
-## Reviewing submissions
+## Reviewing submissions and labelling photos
+
+Approving and rejecting happen **in the Avni app**. To download those decisions
+as the team's submission, follow-up and approval logs:
+
+```bash
+python3 Main.py tables --save-raw 1-data/12-avni/120-raw/labelling-app-pull_<UTC>.json
+python3 Main.py logs [--village "Village A"]     # -> 123-clean/labelling-app-review_logs/
+```
+
+To look through submissions and label their field photos:
 
 ```bash
 python3 Main.py review --village "Village A" --village "Village B"
@@ -50,15 +60,13 @@ python3 Main.py review --village "Village A" --village "Village B"
 
 Opens a local page (127.0.0.1 only) for one review period at a time (periods
 end on the 13th and 27th of each month, India time). Each pump follows Avni's
-rolling 5-day schedule (the next survey is due 5 days after the last one came
-in); every cycle shows its survey, labelled on time or overdue, or a missed slot, and both get Approve / Reject buttons that
-take a reason. Grievance and payment-issue forms are reviewed alongside. The app
-is connected to **Box**, the system of record: it reads
-`12-avni/123-clean/` from Box Drive and appends every decision to
-`12-avni/120-raw/labelling-app-reviews/review_log.csv` there, summarised in `review_status.csv`
-(the review sheet: one row per pump per 5-day cycle, ready for Excel or Google Sheets). A fresh pull shows
-up once it is published with `Main.py box`. Decisions survive restarts and
-re-pulls. See
+rolling 5-day schedule; every cycle shows its survey (on time or overdue) or a
+missed slot, with Avni's approval status read-only. Each photo gets label
+fields that fit what it shows: the test kit and its ppm reading for a chlorine
+test, the share of pellets visible for the old tablets, and so on. Labels are
+appended to `12-avni/120-raw/labelling-app-reviews/image_labels.csv` on Box; the photos are
+served from `12-avni/120-raw/media/` and the tables read from `12-avni/123-clean/`. "Download labels
+CSV" gives one row per photo. See
 [`review-tables.md`](4-documentation/41-data-dictionaries/review-tables.md).
 
 The pipeline is plain Python 3 (standard library only) except for **boto3**,
@@ -86,7 +94,7 @@ ask the study lead.
 |---|---|---|
 | `12-avni/120-raw/` | Raw API snapshots, `labelling-app-pull_<UTC>.json` | **Append-only.** A pull can never be reproduced, so a snapshot is evidence and is never overwritten. |
 | `12-avni/120-raw/media/` | The field photos, `<uuid>.jpg`, and `_media_manifest.csv` | **Add-only.** Shared with the R pipeline; a photo already there is never replaced or deleted. |
-| `12-avni/120-raw/labelling-app-reviews/` | `review_log.csv`, `review_status.csv`, `image_labels.csv` | **Append-only log.** Reviewer decisions and photo labels from the review UI; human input, never regenerated. |
+| `12-avni/120-raw/labelling-app-reviews/` | `image_labels.csv`, optional `label_options.json` | **Append-only log.** Photo labels from the review UI; human input, never regenerated. |
 | `12-avni/123-clean/` | The CSV tables, `labelling-app-data_dictionary.csv`, `labelling-app-manifest.json`, `labelling-app-quality_report.md`, `labelling-app-report.html`, `labelling-app-voided/`, `labelling-app-review_logs/` | **Overwritten every run.** Everything we write in it is derived from a snapshot by code. |
 | `12-avni/archive/` | Retired folders (the old `121-clean/`, `122-fixtures/`, `123-reviews/`) | Left alone. |
 

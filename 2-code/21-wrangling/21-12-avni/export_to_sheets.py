@@ -2,12 +2,11 @@
 """
 export_to_sheets.py
 -------------------
-Push the review data to a new Google Sheet in a My Drive folder, from the
+Push the Avni review logs and the photo labels to a new Google Sheet in a My Drive folder, from the
 command line. The review app's "Export to Google Sheets" button does the same.
 
-    <logs>/  submission / follow-up / approval logs (newest date)   \\
-    <reviews>/review_status.csv                                      }-> one spreadsheet,
-    <reviews>/image_labels.csv  (current label per photo)           /    one tab each
+    <logs>/  submission / follow-up / approval logs (newest date)   \\  one spreadsheet,
+    <reviews>/image_labels.csv  (current labels, one row per photo)  /  one tab each
 
 Signing in: the script prints a Google sign-in link and opens it in the
 browser; after consent Google redirects to a one-shot server on 127.0.0.1 and
@@ -21,9 +20,8 @@ USAGE
     python3 Main.py sheets --logs 1-data/12-avni/123-clean/labelling-app-review_logs --reviews <dir>
     python3 Main.py sheets --dry-run                         # list what would go
 
-Defaults: --logs is the local 1-data/12-avni/123-clean/labelling-app-review_logs;
---reviews is Box 120-raw/labelling-app-reviews if Box Drive is mounted, else the
-local one;
+Defaults: --logs is the local 1-data/12-avni/123-clean/labelling-app-review_logs; --reviews
+is Box 120-raw/labelling-app-reviews if Box Drive is mounted, else the local 120-raw/labelling-app-reviews;
 --folder is $GOOGLE_DRIVE_FOLDER, else "My Drive/POIncentives/Review exports".
 """
 
@@ -38,18 +36,17 @@ sys.path.insert(0, os.path.join(HERE, os.pardir, os.pardir, "20-programs"))
 from avni_pipeline import gdrive, layout, sheet_export  # noqa: E402
 
 
-
 def parse_args(argv=None):
     local = layout.local_root()
     box_reviews = layout.path(layout.box_root(), layout.REVIEWS)
     p = argparse.ArgumentParser(
-        description="Export review logs, the review sheet and image labels to Google Sheets.",
+        description="Export the Avni review logs and photo labels to Google Sheets.",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter)
     p.add_argument("--logs", default=layout.path(local, layout.LOGS),
                    help="folder written by Main.py logs")
     p.add_argument("--reviews", default=box_reviews if os.path.isdir(box_reviews)
                    else layout.path(local, layout.REVIEWS),
-                   help="folder with review_status.csv / image_labels.csv")
+                   help="folder with image_labels.csv")
     p.add_argument("--folder", default=None,
                    help=f"My Drive folder path (default: $GOOGLE_DRIVE_FOLDER or "
                         f"{gdrive.DEFAULT_FOLDER!r})")

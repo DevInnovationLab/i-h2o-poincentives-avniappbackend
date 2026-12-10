@@ -8,7 +8,7 @@ names, logins, free text or tokens (see `AGENTS.md > Data privacy`).
 
 ---
 
-## 2026-12-08: new Box layout, `labelling-app-` prefix, reworded survey form
+## 2026-12-08: new Box layout, `labelling-app-` prefix, photo labels
 
 Branch `add-review-app-and-pump-schedule`.
 
@@ -21,7 +21,7 @@ pipeline. This repo follows the new layout:
 |---|---|
 | `121-clean/` (tables, report, photos) | `123-clean/` (tables, report, review logs), beside the R pipeline's `*.rds` |
 | `121-clean/media/` | `120-raw/media/` (shared, add-only) |
-| `123-reviews/` | `120-raw/labelling-app-reviews/` (review decisions, photo labels) |
+| `123-reviews/` | `120-raw/labelling-app-reviews/` (photo labels) |
 | `122-fixtures/` | `archive/122-fixtures/` |
 
 - All folder names now live in `2-code/20-programs/avni_pipeline/layout.py`.
@@ -64,6 +64,23 @@ glance:
   `120-raw/labelling-app-reviews/`, then run `Main.py tables --source raw`,
   `Main.py media` and `Main.py logs`. The old unprefixed outputs in
   `123-clean/` can be deleted.
+
+### Review app: labelling only
+
+- **Removed:** approving / rejecting submissions in the app (`/api/review`,
+  `review_log.csv`, `review_status.csv`). Reviewers approve and reject in Avni.
+  The app shows Avni's status read-only, and `Main.py logs` downloads the
+  decisions. Old files are kept under the reviews folder's `archive/`.
+- **Photo labels depend on the photo.** The fields shown under each photo
+  follow the form question it answers (`image_labels.LABEL_CONFIG`). Every
+  photo gets a `photo` check. Chlorine-test photos get the kit and the ppm shade
+  printed on that kit. Old-tablet photos get the percent of pellets visible.
+  Cartridge, add-chlorine and damage photos have their own fields. Values are
+  listed in `4-documentation/41-data-dictionaries/review-tables.md`.
+- The label log, `labelling-app-reviews/image_labels.csv`, is append-only, one
+  row per field set or cleared. "Download labels CSV" and the Sheets export give
+  one row per photo, one column per field.
+- New filters: Avni status and photo labelling progress.
 
 ### Tables
 
