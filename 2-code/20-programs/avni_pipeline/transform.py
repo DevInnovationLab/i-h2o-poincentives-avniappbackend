@@ -34,6 +34,7 @@ from . import concepts
 SURVEY = concepts.SURVEY
 GRIEVANCE = concepts.GRIEVANCE
 PAYMENT = concepts.PAYMENT
+PAYMENT_ISSUE = concepts.PAYMENT_ISSUE
 
 CHLORINE_PLAUSIBLE_MAX = 5.0      # mg/L; outside [0, 5] is a data-entry flag, not a filter
 RUNTIME_PLAUSIBLE_MAX = 20.0      # hours/day
@@ -232,14 +233,25 @@ SURVEY_COLUMNS = FACT_KEY_COLUMNS + [
     C("form_version", "factor", "", "derived", "v1 = Self-report Survey, v2 = Self-report survey (v2)."),
     C("chlorine_residual_mg_l", "float", "mg/L", "What is the chlorine reading?",
       "Free chlorine residual from the colour strip."),
-    C("tablets_refilled_count", "int", "tablets", "How many tablets did you refill? / Number of tablets refilled",
-      "Tablets added; v1 and v2 wordings coalesced."),
+    C("tablets_refilled_count", "int", "tablets",
+      "How many tablets are you adding? / Number of tablets added "
+      "(also How many tablets did you refill? / Number of tablets refilled)",
+      "Tablets added; the v1 and v2 wordings coalesced."),
     C("tablets_refilled_source", "factor", "", "derived", "Which wording supplied the value: v1 | v2 | both."),
+    C("can_refill_today", "bool01", "",
+      "Will you be able to fill the chlorine device with new chlorine tablets today?",
+      "Yes/No refill gate (newer form layout); empty where not asked."),
+    C("no_refill_reasons_raw", "string", "", "Reasons for not refilling chlorine tablet",
+      "Selected reasons for not refilling, pipe-joined (one-hot nrr_* columns follow at the end)."),
     C("ilc_damaged_parts_count", "int", "parts", "How many parts of the ILC device are damaged or leaking?",
       "Damaged/leaking parts on the in-line chlorinator."),
-    C("device_has_damage", "bool01", "", "Are there any parts of the chlorine device which are damaged or leaking?",
-      "v2 Yes/No gate; empty on v1 forms (use ilc_any_damage instead)."),
+    C("device_has_damage", "bool01", "",
+      "Are any parts of the ILC device damaged or leaking? (also: Are there any parts of the "
+      "chlorine device which are damaged or leaking?)",
+      "Yes/No damage gate; empty where the form asks the parts count instead (use ilc_any_damage)."),
     C("ilc_any_damage", "bool01", "", "derived", "1 if ilc_damaged_parts_count > 0 or device_has_damage is true."),
+    C("can_run_pump_today", "bool01", "", "Will you be able to run the pump today?",
+      "Yes/No pump gate (newer form layout); empty where not asked."),
     C("pump_on_time_local", "time", "HH:MM local", "This week, what time did you normally turn on the water pump?",
       "Typical pump start time (operator-reported local clock)."),
     C("pump_on_minutes", "int", "minutes", "derived", "pump_on_time_local as minutes since local midnight."),
@@ -250,12 +262,18 @@ SURVEY_COLUMNS = FACT_KEY_COLUMNS + [
     C("last_cartridge_refill_at", "datetime", "UTC", "When did you last refill the cartridge? (...)",
       "Operator-entered last cartridge refill."),
     C("days_since_last_refill", "float", "days", "derived", "completed_at - last_cartridge_refill_at."),
-    C("cartridge_photo_url", "string(url)", "URL", "Please open the lid ... cartridge ...",
+    C("cartridge_photo_url", "string(url)", "URL",
+      "Please follow these steps: 1. Take out the cartridge ... (also: Please open the lid ... cartridge ...)",
       "Private S3 URL; needs auth to open (see README media notes)."),
-    C("water_sample_photo_url", "string(url)", "URL", "Please upload a picture of the water sample ...",
-      "Private S3 URL."),
-    C("new_tablets_photo_url", "string(url)", "URL", "Please refill new tablets in the cartridge ...",
-      "Private S3 URL (v2 only)."),
+    C("old_tablets_photo_url", "string(url)", "URL",
+      "Please follow these steps: 1. Open the device 2. Remove the old chlorine tablets ...",
+      "Photo of the old tablets on paper (older form layout). Private S3 URL."),
+    C("water_sample_photo_url", "string(url)", "URL",
+      "Chlorine Test Instructions (also: Please upload a picture of the water sample ...)",
+      "Chlorine-test photo. Private S3 URL."),
+    C("new_tablets_photo_url", "string(url)", "URL",
+      "Steps to add chlorine tablets (also: Please refill new tablets in the cartridge ...)",
+      "Photo of the newly added tablets; asked only when tablets were added. Private S3 URL."),
     C("damaged_part_photo_urls", "string(url list)", "URL(s)", "Please upload a picture of the damaged or leaking device part",
       "Pipe-joined private S3 URLs."),
     C("damaged_part_photo_count", "int", "count", "derived", "Number of damaged-part photos uploaded."),
@@ -294,6 +312,19 @@ PAYMENT_COLUMNS = FACT_KEY_COLUMNS + [
     C("rate_effective_date", "date", "local", "Effective Date", "Local calendar date the rate takes effect."),
 ]
 
+PAYMENT_ISSUE_COLUMNS = FACT_KEY_COLUMNS + [
+    C("payment_issue", "factor", "", "What payment issue are you facing?",
+      "The payment problem the operator reports (the form's coded answer, verbatim)."),
+    C("grievance_target_encounter_id", "string(uuid)", "",
+      "Select the survey for which this grievance is raised",
+      "FK to the survey encounter the issue is about (same concept and column as fact_grievance)."),
+    C("grievance_target_found", "bool01", "", "derived", "1 if the target encounter exists in this export."),
+    C("payment_issue_details", "string", "", "Please provide additional details", "Free text."),
+    C("payment_issue_photo_urls", "string(url list)", "URL(s)", "Photos supporting your issue",
+      "Pipe-joined private S3 URLs."),
+    C("payment_issue_photo_count", "int", "count", "derived", "Number of supporting photos uploaded."),
+]
+
 LONG_COLUMNS = [
     C("subject_id", "string(uuid)", "", "derived", "FK to subjects.subject_id."),
     C("encounter_id", "string(uuid)", "", "Encounter.ID", "FK to encounters.encounter_id."),
@@ -317,6 +348,7 @@ OPERATOR_COLUMNS = [
     C("n_surveys", "int", "count", "derived", "Self-report surveys submitted."),
     C("n_grievances", "int", "count", "derived", "Grievance forms submitted."),
     C("n_payment_rates", "int", "count", "derived", "Payment-rate forms submitted."),
+    C("n_payment_issues", "int", "count", "derived", "Raise-payment-issue forms submitted."),
     C("n_other", "int", "count", "derived", "Submissions of unmapped encounter types."),
     C("distinct_subjects", "int", "count", "derived", "Distinct pumps this operator submitted for."),
     C("first_submission_at", "datetime", "UTC", "derived", "Earliest submission."),
@@ -339,8 +371,9 @@ PUMP_SCHEDULE_COLUMNS = [
     C("state", "factor", "", "location.State", "Denormalised for grouping."),
     C("registration_date", "date", "local", "Subject.Registration date",
       "Local calendar date the pump was registered."),
-    C("as_of_at", "datetime", "UTC", "meta.pulled_at",
-      "Reference moment for every status column: when the snapshot was pulled (not the build time)."),
+    C("as_of_at", "datetime", "UTC", "meta.pulled_at (fallback meta.last_merged_at)",
+      "Reference moment for every status column: when the snapshot was pulled, or last merged "
+      "for a merged raw file (not the build time). Which one: manifest source.as_of_source."),
     C("as_of_date", "date", "local", "derived", "Local calendar date of as_of_at."),
     C("n_surveys_scheduled", "int", "count", "derived",
       "Survey encounters on this pump, any status (each one is a scheduled visit)."),
@@ -402,9 +435,30 @@ def build_tables(raw, tz="Asia/Kolkata", include_planned=False, onehot=True,
 
     qc = {"attribution": dict(raw.get("attribution") or {}),
           "unmapped_concepts": {}, "unmapped_multiselect_answers": {},
-          "unmapped_encounter_types": {}, "warnings": []}
+          "unmapped_encounter_types": {}, "voided_unmapped_encounter_types": {},
+          "warnings": [], "notes": []}
     if tz_warning:
         qc["warnings"].append(tz_warning)
+
+    # Reference moment for pump_schedule: a snapshot from pull.py carries
+    # pulled_at; a merged raw file (several pulls folded together) carries
+    # last_merged_at instead, the moment its newest pull was merged in.
+    as_of, as_of_source = _as_of(ts.meta)
+    ts.meta["as_of_at"] = as_of
+    ts.meta["as_of_source"] = as_of_source
+    if as_of_source == "last_merged_at":
+        qc["notes"].append(
+            "meta.pulled_at absent (a merged raw file): pump_schedule is evaluated as of "
+            "meta.last_merged_at.")
+    if "approval_statuses" not in raw:
+        qc["notes"].append(
+            "No approval_statuses in the raw file (it predates approval pulls, or is a "
+            "merged file): submitted_by falls back to audit Last modified by, which names "
+            "the reviewer on forms already approved or rejected in Avni.")
+    elif ts.meta.get("approvals_error"):
+        qc["warnings"].append(
+            "Approval statuses failed to pull (meta.approvals_error): submitted_by falls back "
+            "to audit Last modified by for forms without an approval record.")
 
     all_encounters = list(raw.get("encounters") or []) + list(raw.get("program_encounters") or [])
 
@@ -443,7 +497,7 @@ def build_tables(raw, tz="Asia/Kolkata", include_planned=False, onehot=True,
         0 if include_planned else sum(1 for r in live_enc if r["status"] != "completed"))
 
     survey_specs, survey_rows = _build_survey_fact(
-        fact_source, obs_by_encounter, subject_by_id, chlorine_band, qc, tzinfo)
+        fact_source, obs_by_encounter, subject_by_id, chlorine_band, qc, tzinfo, onehot)
     ts.add(Table(SURVEY, cols(survey_specs), survey_rows,
                  grain="1 row per self-report survey"), survey_specs)
 
@@ -457,13 +511,18 @@ def build_tables(raw, tz="Asia/Kolkata", include_planned=False, onehot=True,
     ts.add(Table(PAYMENT, cols(PAYMENT_COLUMNS), payment_rows,
                  grain="1 row per payment-rate change"), PAYMENT_COLUMNS)
 
+    issue_rows = _build_payment_issue_fact(fact_source, obs_by_encounter, subject_by_id,
+                                           survey_ids, tzinfo)
+    ts.add(Table(PAYMENT_ISSUE, cols(PAYMENT_ISSUE_COLUMNS), issue_rows,
+                 grain="1 row per raised payment issue"), PAYMENT_ISSUE_COLUMNS)
+
     # ---- operators --------------------------------------------------------
     operator_rows = _build_operators(live_enc, tzinfo)
     ts.add(Table("operators", cols(OPERATOR_COLUMNS), operator_rows,
                  grain="1 row per submitting user"), OPERATOR_COLUMNS)
 
     # ---- pump schedule (built from ALL live survey encounters, planned too) --
-    schedule_rows = _build_pump_schedule(live_subjects, live_enc, ts.meta.get("pulled_at"),
+    schedule_rows = _build_pump_schedule(live_subjects, live_enc, as_of,
                                          tzinfo, grace_days, qc)
     ts.add(Table("pump_schedule", cols(PUMP_SCHEDULE_COLUMNS), schedule_rows,
                  grain="1 row per pump (survey schedule status as of the pull)"),
@@ -645,8 +704,12 @@ def _build_encounters(encounters, subject_by_id, tzinfo, grace_days, qc, submitt
         etype = e.get("Encounter type")
         fact_table, form_version = concepts.encounter_target(etype)
         if fact_table is None:
-            qc["unmapped_encounter_types"][str(etype)] = \
-                qc["unmapped_encounter_types"].get(str(etype), 0) + 1
+            # A voided encounter never reaches a fact table whatever its type, so
+            # an unmapped type seen only on tombstones (e.g. a test form voided in
+            # Admin) is recorded, not warned about.
+            key = ("voided_unmapped_encounter_types" if e.get("Voided")
+                   else "unmapped_encounter_types")
+            qc[key][str(etype)] = qc[key].get(str(etype), 0) + 1
 
         subject_id = e.get("_subject_id") or e.get("Subject ID")
         subject = subject_by_id.get(subject_id, {})
@@ -759,13 +822,15 @@ def _fact_keys(enc_row, subject_row=None):
     }
 
 
-def _build_survey_fact(enc_rows, obs_by_encounter, subject_by_id, chlorine_band, qc, tzinfo):
+def _build_survey_fact(enc_rows, obs_by_encounter, subject_by_id, chlorine_band, qc, tzinfo,
+                       onehot=True):
     specs = list(SURVEY_COLUMNS)
     if chlorine_band:
         specs = specs + [C("chlorine_in_target", "bool01", "",
                            "derived", f"1 if chlorine within [{chlorine_band[0]}, "
                                       f"{chlorine_band[1]}] mg/L (configured band).")]
-    rows = []
+    indicator_specs = _curated_indicator_specs(SURVEY) if onehot else []
+    rows, extra_columns = [], {}
     for enc in enc_rows:
         if enc["fact_table"] != SURVEY:
             continue
@@ -781,9 +846,13 @@ def _build_survey_fact(enc_rows, obs_by_encounter, subject_by_id, chlorine_band,
         v1_tablets = v2_tablets = None
         for concept_name, value in obs.items():
             spec = concepts.concept_spec(concept_name)
-            if spec is None or spec.table != SURVEY:
+            if spec is None or not spec.feeds(SURVEY):
                 continue
             typed = concepts.coerce(spec, value, tzinfo)
+            if spec.dtype == "coded_multi":
+                _apply_multiselect(row, concept_name, spec, typed or [], onehot, qc,
+                                   extra_columns)
+                continue
             if spec.column == "tablets_refilled_count":
                 if spec.coalesce_source == "v2":
                     v2_tablets = typed
@@ -836,6 +905,12 @@ def _build_survey_fact(enc_rows, obs_by_encounter, subject_by_id, chlorine_band,
             else refill > row["completed_at"])
         rows.append(row)
 
+    # Indicators are empty (not 0) where the multi-select was not asked: the
+    # reasons question only follows a "No" to can_refill_today.
+    indicator_specs = _finish_indicators(rows, indicator_specs, extra_columns,
+                                         unasked_is_empty=True)
+    specs = specs + indicator_specs
+
     rows.sort(key=lambda r: (r["completed_at"] or datetime.datetime.min.replace(
         tzinfo=datetime.timezone.utc), str(r["encounter_id"])))
     _add_cadence(rows, "subject_id", "pump_submission_seq",
@@ -866,13 +941,7 @@ def _build_grievance_fact(enc_rows, obs_by_encounter, subject_by_id, survey_ids,
                           tzinfo):
     # Stable schema: every curated indicator column exists whether or not it was
     # selected in this export; uncurated answers append (sorted) and are flagged.
-    indicator_specs, indicator_order = [], []
-    if onehot:
-        for concept_name, mapping in concepts.INDICATOR_NAMES.items():
-            for answer, column in mapping.items():
-                indicator_specs.append(C(column, "bool01", "", f"{concept_name} = {answer}",
-                                         f"1 if '{answer}' was selected."))
-                indicator_order.append(column)
+    indicator_specs = _curated_indicator_specs(GRIEVANCE) if onehot else []
 
     rows, extra_columns = [], {}
     for enc in enc_rows:
@@ -881,28 +950,18 @@ def _build_grievance_fact(enc_rows, obs_by_encounter, subject_by_id, survey_ids,
         obs = obs_by_encounter.get(enc["encounter_id"]) or {}
         row = {c["column"]: None for c in GRIEVANCE_BASE_COLUMNS}
         row.update(_fact_keys(enc, subject_by_id.get(enc["subject_id"])))
-        for column in indicator_order:
-            row[column] = False
+        for spec in indicator_specs:
+            row[spec["column"]] = False
         n_reasons = 0
         for concept_name, value in obs.items():
             spec = concepts.concept_spec(concept_name)
-            if spec is None or spec.table != GRIEVANCE:
+            if spec is None or not spec.feeds(GRIEVANCE):
                 continue
             typed = concepts.coerce(spec, value, tzinfo)
             if spec.dtype == "coded_multi":
                 answers = typed or []
                 n_reasons += len(answers)
-                row[f"{spec.column}_raw"] = "|".join(answers)
-                for answer in answers:
-                    column, curated = concepts.indicator_column(concept_name, answer)
-                    if not curated:
-                        qc["unmapped_multiselect_answers"].setdefault(concept_name, [])
-                        if answer not in qc["unmapped_multiselect_answers"][concept_name]:
-                            qc["unmapped_multiselect_answers"][concept_name].append(answer)
-                    if onehot:
-                        if column not in row:
-                            extra_columns[column] = (concept_name, answer)
-                        row[column] = True
+                _apply_multiselect(row, concept_name, spec, answers, onehot, qc, extra_columns)
             else:
                 row[spec.column] = typed
         row["n_grievance_reasons"] = n_reasons
@@ -910,18 +969,92 @@ def _build_grievance_fact(enc_rows, obs_by_encounter, subject_by_id, survey_ids,
         row["grievance_target_found"] = (None if not target else target in survey_ids)
         rows.append(row)
 
-    for column in sorted(extra_columns):
-        concept_name, answer = extra_columns[column]
-        indicator_specs.append(C(column, "bool01", "", f"{concept_name} = {answer}",
-                                 f"1 if '{answer}' was selected (answer not in the curated map)."))
-        indicator_order.append(column)
-    for row in rows:                       # backfill late-discovered columns
-        for column in indicator_order:
-            row.setdefault(column, False)
+    indicator_specs = _finish_indicators(rows, indicator_specs, extra_columns)
 
     rows.sort(key=lambda r: (r["completed_at"] or datetime.datetime.min.replace(
         tzinfo=datetime.timezone.utc), str(r["encounter_id"])))
     return GRIEVANCE_BASE_COLUMNS + indicator_specs, rows
+
+
+def _curated_indicator_specs(table):
+    """Dictionary entries for the curated one-hot columns of ``table``'s multi-selects."""
+    specs = []
+    for concept_name, mapping in concepts.INDICATOR_NAMES.items():
+        spec = concepts.concept_spec(concept_name)
+        if spec is None or not spec.feeds(table):
+            continue
+        for answer, column in mapping.items():
+            specs.append(C(column, "bool01", "", f"{concept_name} = {answer}",
+                           f"1 if '{answer}' was selected."))
+    return specs
+
+
+def _apply_multiselect(row, concept_name, spec, answers, onehot, qc, extra_columns):
+    """Write ``<column>_raw`` and set the selected one-hot columns on ``row``.
+
+    An answer outside the curated map still gets a column (recorded in
+    ``extra_columns`` so the caller can declare it) and is reported in QC.
+    """
+    row[f"{spec.column}_raw"] = "|".join(answers)
+    for answer in answers:
+        column, curated = concepts.indicator_column(concept_name, answer)
+        if not curated:
+            seen = qc["unmapped_multiselect_answers"].setdefault(concept_name, [])
+            if answer not in seen:
+                seen.append(answer)
+        if onehot:
+            extra_columns.setdefault(column, (concept_name, answer))
+            row[column] = True
+
+
+def _finish_indicators(rows, indicator_specs, extra_columns, unasked_is_empty=False):
+    """Declare late-discovered indicator columns and backfill every row.
+
+    An unselected answer is 0. With ``unasked_is_empty`` it is 0 only where the
+    multi-select was answered (``<column>_raw`` set) and empty where it was not
+    asked, per the encoding contract.
+    """
+    declared = {s["column"] for s in indicator_specs}
+    for column in sorted(c for c in extra_columns if c not in declared):
+        concept_name, answer = extra_columns[column]
+        indicator_specs.append(C(column, "bool01", "", f"{concept_name} = {answer}",
+                                 f"1 if '{answer}' was selected (answer not in the curated map)."))
+    raw_column = {}
+    for spec in indicator_specs:
+        concept_name = spec["source_concept"].split(" = ", 1)[0]
+        concept = concepts.concept_spec(concept_name)
+        raw_column[spec["column"]] = f"{concept.column}_raw" if concept else None
+    for row in rows:
+        for spec in indicator_specs:
+            column = spec["column"]
+            if row.get(column) is True:
+                continue
+            asked = row.get(raw_column[column]) is not None
+            row[column] = False if (asked or not unasked_is_empty) else None
+    return indicator_specs
+
+
+def _build_payment_issue_fact(enc_rows, obs_by_encounter, subject_by_id, survey_ids, tzinfo):
+    rows = []
+    for enc in enc_rows:
+        if enc["fact_table"] != PAYMENT_ISSUE:
+            continue
+        obs = obs_by_encounter.get(enc["encounter_id"]) or {}
+        row = {c["column"]: None for c in PAYMENT_ISSUE_COLUMNS}
+        row.update(_fact_keys(enc, subject_by_id.get(enc["subject_id"])))
+        for concept_name, value in obs.items():
+            spec = concepts.concept_spec(concept_name)
+            if spec is not None and spec.feeds(PAYMENT_ISSUE):
+                row[spec.column] = concepts.coerce(spec, value, tzinfo)
+        photos = [p for p in (row.get("payment_issue_photo_urls") or []) if p]
+        row["payment_issue_photo_urls"] = photos
+        row["payment_issue_photo_count"] = len(photos)
+        target = row.get("grievance_target_encounter_id")
+        row["grievance_target_found"] = (None if not target else target in survey_ids)
+        rows.append(row)
+    rows.sort(key=lambda r: (r["completed_at"] or datetime.datetime.min.replace(
+        tzinfo=datetime.timezone.utc), str(r["encounter_id"])))
+    return rows
 
 
 def _build_payment_fact(enc_rows, obs_by_encounter, subject_by_id, tzinfo):
@@ -934,7 +1067,7 @@ def _build_payment_fact(enc_rows, obs_by_encounter, subject_by_id, tzinfo):
         row.update(_fact_keys(enc, subject_by_id.get(enc["subject_id"])))
         for concept_name, value in obs.items():
             spec = concepts.concept_spec(concept_name)
-            if spec is not None and spec.table == PAYMENT:
+            if spec is not None and spec.feeds(PAYMENT):
                 row[spec.column] = concepts.coerce(spec, value, tzinfo)
         rows.append(row)
     rows.sort(key=lambda r: (r["completed_at"] or datetime.datetime.min.replace(
@@ -968,6 +1101,7 @@ def _build_operators(enc_rows, tzinfo):
             "n_surveys": sum(1 for e in mine if e["fact_table"] == SURVEY),
             "n_grievances": sum(1 for e in mine if e["fact_table"] == GRIEVANCE),
             "n_payment_rates": sum(1 for e in mine if e["fact_table"] == PAYMENT),
+            "n_payment_issues": sum(1 for e in mine if e["fact_table"] == PAYMENT_ISSUE),
             "n_other": sum(1 for e in mine if not e["fact_table"]),
             "distinct_subjects": len({e["subject_id"] for e in mine if e["subject_id"]}),
             "first_submission_at": stamps[0] if stamps else None,
@@ -1007,18 +1141,28 @@ def _next_due_status(as_of_date, due_date, window_end, grace_days):
     return "due"
 
 
-def _build_pump_schedule(subject_rows, enc_rows, pulled_at, tzinfo, grace_days, qc):
+def _as_of(meta):
+    """``(timestamp text, meta key)`` of the reference moment, else ``(None, "")``."""
+    for key in ("pulled_at", "last_merged_at"):
+        if concepts.parse_datetime(meta.get(key)) is not None:
+            return meta[key], key
+    return None, ""
+
+
+def _build_pump_schedule(subject_rows, enc_rows, as_of, tzinfo, grace_days, qc):
     """One row per live Pump: survey counts, timeliness, and the open next visit.
 
     Built from every live survey encounter regardless of ``include_planned``
     (that flag only filters the fact tables). Status columns are evaluated at the
-    snapshot's pull time, not the wall clock, so a rebuild is reproducible.
+    snapshot's pull time (see ``_as_of``), not the wall clock, so a rebuild is
+    reproducible.
     """
-    as_of_at = concepts.parse_datetime(pulled_at)
+    as_of_at = concepts.parse_datetime(as_of)
     as_of_date = as_of_at.astimezone(tzinfo).date() if as_of_at else None
     if as_of_at is None:
         qc["warnings"].append(
-            "meta.pulled_at missing or unparseable: pump_schedule status columns are empty.")
+            "meta.pulled_at and meta.last_merged_at missing or unparseable: "
+            "pump_schedule status columns are empty.")
 
     pumps = {r["subject_id"]: r for r in subject_rows if r["subject_type"] == "Pump"}
     by_pump, stray = {}, 0
@@ -1147,6 +1291,9 @@ def _quality(ts, qc, raw):
         "orphan_grievance_targets": sum(1 for g in grievances
                                         if g["grievance_target_encounter_id"]
                                         and not g["grievance_target_found"]),
+        "orphan_payment_issue_targets": sum(1 for g in ts[PAYMENT_ISSUE].rows
+                                            if g["grievance_target_encounter_id"]
+                                            and not g["grievance_target_found"]),
         "grievances_without_target": sum(1 for g in grievances
                                          if not g["grievance_target_encounter_id"]),
         "same_pump_same_day_surveys": sum(n - 1 for n in same_day.values() if n > 1),

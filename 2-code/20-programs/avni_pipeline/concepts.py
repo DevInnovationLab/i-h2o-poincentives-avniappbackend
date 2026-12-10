@@ -11,7 +11,7 @@ someone renames a question in Admin. This module is the ONE place that knows how
 a question maps to a column, so a rename is a one-line fix here.
 
 Nothing is silently dropped: a concept with no mapping still lands in
-``observations_long.csv`` (with an empty ``concept_column``) and is reported as
+``labelling-app-observations_long.csv`` (with an empty ``concept_column``) and is reported as
 an unmapped concept by transform.py.
 
 USAGE
@@ -157,7 +157,7 @@ def parse_bool(value):
 def classify_value(value):
     """Describe one raw observation value without needing a concept mapping.
 
-    Returns a dict used by observations_long.csv and by the HTML report:
+    Returns a dict used by labelling-app-observations_long.csv and by the HTML report:
     ``{'text', 'items', 'is_list', 'number', 'date', 'media'}`` where ``items``
     is the exploded list (always a list, length 1 for scalars) and ``media`` is
     the list of media URLs found.
@@ -206,10 +206,10 @@ class ConceptSpec:
     """How one Avni concept becomes one analysis column."""
 
     __slots__ = ("concept", "column", "dtype", "unit", "table", "description",
-                 "indicator_prefix", "coalesce_source")
+                 "indicator_prefix", "coalesce_source", "also_tables")
 
     def __init__(self, concept, column, dtype, table, unit="", description="",
-                 indicator_prefix=None, coalesce_source=None):
+                 indicator_prefix=None, coalesce_source=None, also_tables=()):
         self.concept = concept
         self.column = column
         self.dtype = dtype            # see DTYPES below
@@ -218,6 +218,13 @@ class ConceptSpec:
         self.description = description
         self.indicator_prefix = indicator_prefix   # coded_multi only
         self.coalesce_source = coalesce_source     # e.g. 'v1' / 'v2' for tablets
+        # Further fact tables that carry this concept under the same column,
+        # for a question shared by two forms (the survey picker).
+        self.also_tables = tuple(also_tables)
+
+    def feeds(self, table):
+        """True if this concept fills a column of ``table``."""
+        return table == self.table or table in self.also_tables
 
     def __repr__(self):
         return f"<ConceptSpec {self.concept!r} -> {self.column} ({self.dtype})>"
@@ -229,6 +236,7 @@ DTYPES = ("string", "int", "float", "bool", "date", "datetime", "time",
 SURVEY = "fact_self_report_survey"
 GRIEVANCE = "fact_grievance"
 PAYMENT = "fact_payment_rate"
+PAYMENT_ISSUE = "fact_payment_issue"
 
 _SPEC_LIST = [
     # ---- Self-report Survey (v1 + v2 unified) ------------------------------
@@ -253,12 +261,35 @@ _SPEC_LIST = [
     ConceptSpec("Number of tablets refilled", "tablets_refilled_count", "int",
                 SURVEY, "tablets", "Chlorine tablets added to the cartridge (v2 wording).",
                 coalesce_source="v2"),
+    # The live form's wordings (both generations of the "Self-report Survey"
+    # encounter type, which changed questions without changing its name). The
+    # older layout asks "How many tablets are you adding?" (source v1); the
+    # newer one asks "Number of tablets added" (source v2). Same question, same
+    # unit, never both on one encounter.
+    ConceptSpec("How many tablets are you adding?", "tablets_refilled_count", "int",
+                SURVEY, "tablets", "Chlorine tablets added to the cartridge (older live "
+                "layout).", coalesce_source="v1"),
+    ConceptSpec("Number of tablets added", "tablets_refilled_count", "int",
+                SURVEY, "tablets", "Chlorine tablets added to the cartridge (newer live "
+                "layout).", coalesce_source="v2"),
+    ConceptSpec("Will you be able to run the pump today?", "can_run_pump_today", "bool",
+                SURVEY, "", "Newer layout's Yes/No gate: can the pump be run today."),
+    ConceptSpec("Will you be able to fill the chlorine device with new chlorine tablets "
+                "today?", "can_refill_today", "bool", SURVEY, "",
+                "Newer layout's Yes/No gate before the refill questions."),
+    ConceptSpec("Reasons for not refilling chlorine tablet", "no_refill_reasons",
+                "coded_multi", SURVEY, "",
+                "Multi-select reasons the cartridge was not refilled (asked when "
+                "can_refill_today is No).", indicator_prefix="nrr"),
     ConceptSpec("How many parts of the ILC device are damaged or leaking?",
                 "ilc_damaged_parts_count", "int", SURVEY, "parts",
                 "Count of damaged/leaking parts on the in-line chlorinator."),
     ConceptSpec("Are there any parts of the chlorine device which are damaged or leaking?",
                 "device_has_damage", "bool", SURVEY, "",
                 "v2 Yes/No gate before the damaged-parts count. Null on v1 forms."),
+    ConceptSpec("Are any parts of the ILC device damaged or leaking?",
+                "device_has_damage", "bool", SURVEY, "",
+                "Yes/No damage gate, newer live layout's wording."),
     ConceptSpec("This week, what time did you normally turn on the water pump?",
                 "pump_on_time_local", "time", SURVEY, "HH:MM local",
                 "Typical pump start time this week (operator-reported, local clock)."),
@@ -271,28 +302,55 @@ _SPEC_LIST = [
     ConceptSpec("Please open the lid of the device, take out the cartridge and take a "
                 "clear picture of it so that tablets are visible", "cartridge_photo_url",
                 "media", SURVEY, "URL", "Cartridge photo (private S3 URL; needs auth)."),
+    ConceptSpec("Please follow these steps: 1. Take out the cartridge and open the lid  "
+                "2. Take a clear picture of the cartridge from the above",
+                "cartridge_photo_url", "media", SURVEY, "URL",
+                "Cartridge photo, newer live layout's wording (private S3 URL)."),
+    ConceptSpec("Please follow these steps: 1. Open the device 2. Remove the old chlorine "
+                "tablets 3. Place the old chlorine tablets on a piece of paper 4.Take a "
+                "clear photo of the old chlorine tablets", "old_tablets_photo_url",
+                "media", SURVEY, "URL",
+                "Photo of the old tablets laid out on paper (older live layout; private "
+                "S3 URL)."),
     ConceptSpec("Please upload a picture of the water sample after adding the liquid, "
                 "next to the colour strip", "water_sample_photo_url", "media", SURVEY,
                 "URL", "Water-sample/colour-strip photo (private S3 URL)."),
+    # Despite the name this is the photo question of the chlorine test step:
+    # every live survey answers it with its own photo of the colour test.
+    ConceptSpec("Chlorine Test Instructions", "water_sample_photo_url", "media", SURVEY,
+                "URL", "Chlorine-test photo, live form's wording (private S3 URL)."),
     ConceptSpec("Please upload a picture of the damaged or leaking device part",
                 "damaged_part_photo_urls", "media_list", SURVEY, "URL(s)",
                 "Damaged-part photos, pipe-joined; count in damaged_part_photo_count."),
     ConceptSpec("Please refill new tablets in the cartridge. Take a clear picture of "
                 "the new chlorine tablets in the cartridge.", "new_tablets_photo_url",
                 "media", SURVEY, "URL", "v2 photo of the newly refilled tablets."),
+    ConceptSpec("Steps to add chlorine tablets", "new_tablets_photo_url", "media", SURVEY,
+                "URL", "Photo of the newly refilled tablets, live form's wording "
+                "(asked when tablets were added)."),
 
     # ---- Grievance form ----------------------------------------------------
     ConceptSpec("Kind of Grievance", "grievance_kind", "coded", GRIEVANCE, "",
                 "General vs Survey related."),
     ConceptSpec("Select the survey for which this grievance is raised",
                 "grievance_target_encounter_id", "uuid", GRIEVANCE, "",
-                "FK to the survey encounter the grievance is about."),
+                "FK to the survey encounter the grievance is about.",
+                also_tables=(PAYMENT_ISSUE,)),
     ConceptSpec("Other greiveance", "grievance_other_text", "string", GRIEVANCE, "",
                 "Free-text grievance (source concept name carries the typo)."),
     ConceptSpec("General Grievance", "general_grievance", "coded_multi", GRIEVANCE, "",
                 "Multi-select general grievance reasons.", indicator_prefix="grv"),
     ConceptSpec("Survey Grievance", "survey_grievance", "coded_multi", GRIEVANCE, "",
                 "Multi-select payment/survey grievance reasons.", indicator_prefix="sgrv"),
+
+    # ---- Raise payment Issue -----------------------------------------------
+    # (the survey picker above is shared with this form: same column)
+    ConceptSpec("What payment issue are you facing?", "payment_issue", "coded",
+                PAYMENT_ISSUE, "", "The payment problem the operator reports."),
+    ConceptSpec("Please provide additional details", "payment_issue_details", "string",
+                PAYMENT_ISSUE, "", "Free-text detail of the payment issue."),
+    ConceptSpec("Photos supporting your issue", "payment_issue_photo_urls", "media_list",
+                PAYMENT_ISSUE, "URL(s)", "Supporting photos, pipe-joined (private S3)."),
 
     # ---- Payment Rate ------------------------------------------------------
     ConceptSpec("Odisha Rate", "rate_odisha_inr", "float", PAYMENT, "INR",
@@ -338,7 +396,7 @@ def coerce(spec, value, tzinfo=None):
     """Cast a raw observation value according to its ConceptSpec dtype.
 
     Returns the typed Python value (or None). Never raises: an unparseable value
-    becomes None and is still visible in observations_long.csv as text.
+    becomes None and is still visible in labelling-app-observations_long.csv as text.
     ``tzinfo`` is the run's local timezone; ``date`` concepts are calendar dates
     in that zone (see ``parse_date``).
     """
@@ -396,6 +454,9 @@ INDICATOR_NAMES = {
         "I uploaded the form correctly but did not recieve the payment":
             "sgrv_uploaded_no_payment",
     },
+    "Reasons for not refilling chlorine tablet": {
+        "The old tablets had not sufficiently dissolved": "nrr_old_tablets_not_dissolved",
+    },
 }
 
 
@@ -426,7 +487,9 @@ ENCOUNTER_TYPES = {
     "greiveance form": {"table": GRIEVANCE, "form_version": ""},
     "grievance form": {"table": GRIEVANCE, "form_version": ""},
     "payment rate": {"table": PAYMENT, "form_version": ""},
+    "raise payment issue": {"table": PAYMENT_ISSUE, "form_version": ""},
 }
+
 
 
 def encounter_target(encounter_type):
@@ -439,7 +502,7 @@ def encounter_target(encounter_type):
 
 # --------------------------------------------------------------------------- #
 # Factor levels (stable ordering for categorical columns; used by the report and
-# documented in data_dictionary.csv so R/pandas can rebuild the same levels).
+# documented in labelling-app-data_dictionary.csv so R/pandas can rebuild the same levels).
 # --------------------------------------------------------------------------- #
 
 FACTOR_LEVELS = {

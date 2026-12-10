@@ -57,7 +57,8 @@ import json
 import os
 
 from . import review
-from .concepts import GRIEVANCE, PAYMENT, SURVEY
+from .concepts import GRIEVANCE, PAYMENT
+from .concepts import PAYMENT_ISSUE as PAYMENT_ISSUE_TABLE
 
 IST = review.IST
 ONE_DAY = datetime.timedelta(days=1)
@@ -239,7 +240,8 @@ def build_logs(clean_dir, approvals, villages=None):
                 continue                      # a rate-chart change, not an issue
             if s["fact_table"] == GRIEVANCE:
                 kind = _grievance_issue(grievances.get(s["encounter_id"]))
-            elif "payment" in (enc.get("encounter_type") or "").lower():
+            elif (s["fact_table"] == PAYMENT_ISSUE_TABLE
+                  or "payment" in (enc.get("encounter_type") or "").lower()):
                 kind = PAYMENT_ISSUE
             else:
                 kind = GRIEVANCE_ISSUE

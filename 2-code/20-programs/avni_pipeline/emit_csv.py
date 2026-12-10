@@ -38,7 +38,7 @@ from . import concepts, transform
 
 ANALYSIS_TABLES = ["subjects", "operators", "pump_schedule", "encounters",
                    transform.SURVEY, transform.GRIEVANCE, transform.PAYMENT,
-                   "observations_long"]
+                   transform.PAYMENT_ISSUE, "observations_long"]
 VOIDED_TABLES = ["subjects_voided", "encounters_voided"]
 VOIDED_DIR = "_voided"
 DICTIONARY_COLUMNS = ["table", "column", "dtype", "unit", "source_concept",
@@ -170,6 +170,8 @@ def write_quality_report(tables, path):
             f"- encounters with no subject link: {q.get('encounters_without_subject')}",
             f"- duplicate encounter ids: {len(q.get('duplicate_encounter_ids') or [])}",
             f"- grievances pointing at a missing survey: {q.get('orphan_grievance_targets')}",
+            f"- payment issues pointing at a missing survey: "
+            f"{q.get('orphan_payment_issue_targets')}",
             f"- surveys missing a chlorine reading: {q.get('surveys_missing_chlorine')}",
             f"- planned/cancelled encounters excluded from facts: "
             f"{q.get('planned_or_cancelled_excluded_from_facts')}"]
@@ -186,9 +188,22 @@ def write_quality_report(tables, path):
             for answer in answers:
                 out.append(f"- `{concept_name}` = {answer}")
 
+    unmapped_types = q.get("unmapped_encounter_types") or {}
+    voided_types = q.get("voided_unmapped_encounter_types") or {}
+    out += ["", "## Encounter types with no fact table (still in encounters.csv)", ""]
+    out += ([f"- `{name}` ({count} live encounters)" for name, count in unmapped_types.items()]
+            if unmapped_types else ["- none: every live encounter type feeds a fact table."])
+    out += [f"- `{name}` ({count} voided encounters only; ignored)"
+            for name, count in voided_types.items()]
+
     warnings = q.get("warnings") or []
     out += ["", "## Warnings", ""]
     out += ([f"- {w}" for w in warnings] if warnings else ["- none."])
+
+    notes = q.get("notes") or []
+    if notes:
+        out += ["", "## Notes", ""]
+        out += [f"- {n}" for n in notes]
 
     with open(path, "w", encoding="utf-8") as fh:
         fh.write("\n".join(out) + "\n")
