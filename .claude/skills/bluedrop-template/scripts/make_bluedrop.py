@@ -25,10 +25,24 @@ submission date (the newest ``fact_payment_rate`` row whose
 ``rate_effective_date`` is on or before it). ``--rate`` overrides that with a
 flat amount.
 
-Which villages: by default the villages listed in column B of the existing
-template (``handoffs/BueDrop template.xlsx``), in that order. ``--village``
-(repeatable) picks them explicitly; ``--all-villages`` takes every village in
-the log.
+Which villages: the BlueDrop village list, ``bluedrop_villages.txt`` in the
+reviews folder (``120-raw/labelling-app-reviews/``): on Box if Box Drive is
+mounted, else in the local mirror. One village per line, in sheet order. It is
+data (real village names) and so lives with the data, never in this repo.
+
+    --list                 print the list, and the villages in the data that are
+                           not on it, then stop (nothing is built)
+    --add "A, B"           add villages (comma-separated; repeatable)
+    --add-file PATH        add villages from a file (one per line and/or
+                           comma-separated; # comments ignored; repeatable)
+    --remove "A, B"        drop villages from the list
+
+Names are matched to the villages in the pump schedule, ignoring case, and
+saved in the data's spelling. A name that matches no village is refused, with
+the closest matches suggested, unless ``--allow-unknown``. If the list does not
+exist yet it is seeded from column B of ``--template``
+(``handoffs/BueDrop template.xlsx``). ``--village`` (repeatable) and
+``--all-villages`` override the list for one run without changing it.
 
 A second sheet, "Valid cycles", lists every cycle that was paid, so the totals
 can be checked.
@@ -42,6 +56,7 @@ Standard library only.
 import argparse
 import csv
 import datetime
+import difflib
 import glob
 import os
 import re
@@ -50,10 +65,16 @@ import zipfile
 from xml.sax.saxutils import escape
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), *[os.pardir] * 4))
-CLEAN = os.path.join(REPO_ROOT, "1-data", "12-avni", "123-clean")
-# Our files in the shared 123-clean carry this prefix (avni_pipeline/layout.py PREFIX).
-PREFIX = "labelling-app-"
-LOGS_DIR = PREFIX + "review_logs"
+# An entry script, so it may put the import root on sys.path (AGENTS.md).
+sys.path.insert(0, os.path.join(REPO_ROOT, "2-code", "20-programs"))
+import envfile                                   # noqa: E402
+from avni_pipeline import layout                 # noqa: E402
+
+envfile.load()                                   # AVNI_BOX_ROOT, if set in .env
+CLEAN = layout.path(layout.local_root(), layout.CLEAN)
+PREFIX = layout.PREFIX
+LOGS_DIR = layout.LOGS_DIR
+VILLAGE_LIST = "bluedrop_villages.txt"
 HANDOFFS = os.path.join(REPO_ROOT, "handoffs")
 DEFAULT_TEMPLATE = os.path.join(HANDOFFS, "BueDrop template.xlsx")
 
@@ -106,6 +127,86 @@ def template_villages(path):
     return villages
 
 
+def village_list_path():
+    """Where the village list lives: Box if mounted, else the local mirror.
+
+    An existing file wins (Box first); with none, the new file goes to Box when
+    its reviews folder exists, otherwise to the local mirror.
+    """
+    box = layout.path(layout.box_root(), layout.REVIEWS)
+    local = layout.path(layout.local_root(), layout.REVIEWS)
+    for folder in (box, local):
+        if os.path.isfile(os.path.join(folder, VILLAGE_LIST)):
+            return os.path.join(folder, VILLAGE_LIST)
+    return os.path.join(box if os.path.isdir(box) else local, VILLAGE_LIST)
+
+
+def split_names(text):
+    """Names from comma- and/or newline-separated text; ``#`` starts a comment."""
+    names = []
+    for line in text.splitlines():
+        line = line.split("#", 1)[0]
+        names += [n.strip() for n in line.split(",") if n.strip()]
+    return names
+
+
+def read_village_list(path):
+    with open(path, encoding="utf-8-sig") as fh:
+        return split_names(fh.read())
+
+
+def write_village_list(path, villages):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".part"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        fh.write("# BlueDrop villages, one per line, in the order of the sheet.\n"
+                 "# Real village names: data, never commit. Edit with make_bluedrop.py --add / --remove.\n")
+        fh.writelines(v + "\n" for v in villages)
+    os.replace(tmp, path)
+
+
+def resolve(names, known, allow_unknown):
+    """Map names to the data's spelling. Exits on unknown names unless allowed."""
+    by_lower = {k.lower(): k for k in known}
+    out, bad = [], []
+    for name in names:
+        hit = by_lower.get(name.lower())
+        if hit:
+            out.append(hit)
+        elif allow_unknown:
+            out.append(name)
+        else:
+            close = difflib.get_close_matches(name, known, n=3, cutoff=0.6)
+            bad.append(f"  {name!r}" + (f" -- did you mean {', '.join(map(repr, close))}?" if close else ""))
+    if bad:
+        sys.exit("Not a village in the pump schedule (nothing was changed):\n" + "\n".join(bad) +
+                 "\nFix the spelling, or pass --allow-unknown to add it anyway.")
+    return out
+
+
+def seed_spelling(names, known):
+    """Template names in Avni's spelling where the match is unambiguous.
+
+    Exact (ignoring case) first; otherwise a single close match (similarity
+    >= 0.85, with the runner-up well below) is taken as a spelling variant.
+    Returns ``(names, [(template name, Avni name), ...])``.
+    """
+    by_lower = {k.lower(): k for k in known}
+    out, mapped = [], []
+    for name in names:
+        if name.lower() in by_lower:
+            out.append(by_lower[name.lower()])
+            continue
+        scored = sorted(((difflib.SequenceMatcher(None, name.lower(), k.lower()).ratio(), k)
+                         for k in known), reverse=True)
+        if scored and scored[0][0] >= 0.85 and (len(scored) < 2 or scored[1][0] < 0.7):
+            out.append(scored[0][1])
+            mapped.append((name, scored[0][1]))
+        else:
+            out.append(name)
+    return out, mapped
+
+
 def unescape(text):
     return (text.replace("&lt;", "<").replace("&gt;", ">")
                 .replace("&quot;", '"').replace("&apos;", "'").replace("&amp;", "&"))
@@ -115,7 +216,7 @@ def rate_lookup(clean_dir, flat_rate):
     """``rate(state, date) -> int`` from labelling-app-fact_payment_rate.csv (or a flat rate)."""
     if flat_rate is not None:
         return lambda state, day: flat_rate
-    path = os.path.join(clean_dir, PREFIX + "fact_payment_rate.csv")
+    path = os.path.join(clean_dir, layout.table_file("fact_payment_rate"))
     rows = read_csv(path) if os.path.exists(path) else []
     rows = sorted((r for r in rows if r.get("rate_effective_date")),
                   key=lambda r: r["rate_effective_date"])
@@ -301,29 +402,74 @@ def main(argv=None):
     p = argparse.ArgumentParser(description="Build the BlueDrop payment sheet from the newest submission log.")
     p.add_argument("--dir", default=CLEAN, help="clean tables directory (with labelling-app-review_logs/)")
     p.add_argument("--log", default=None, help="submission log CSV (default: newest in <dir>/labelling-app-review_logs)")
-    p.add_argument("--template", default=DEFAULT_TEMPLATE, help="team template to take the village list from")
-    p.add_argument("--village", action="append", default=None, help="village to include (repeatable)")
-    p.add_argument("--all-villages", action="store_true", help="every village in the log")
-    p.add_argument("--rate", type=int, default=None, help="flat INR per valid cycle (default: labelling-app-fact_payment_rate.csv)")
+    p.add_argument("--template", default=DEFAULT_TEMPLATE, help="team template that seeds the village list the first time")
+    p.add_argument("--list", action="store_true", help="show the village list and the villages not on it, then stop")
+    p.add_argument("--add", action="append", default=[], help='villages to add to the list, comma-separated (repeatable)')
+    p.add_argument("--add-file", action="append", default=[], help="file of villages to add (lines and/or commas)")
+    p.add_argument("--remove", action="append", default=[], help="villages to remove from the list, comma-separated")
+    p.add_argument("--allow-unknown", action="store_true", help="accept names not in the pump schedule")
+    p.add_argument("--village", action="append", default=None, help="this run only: village to include (repeatable)")
+    p.add_argument("--all-villages", action="store_true", help="this run only: every village in the log")
+    p.add_argument("--rate", type=int, default=None, help="flat INR per valid cycle (default: the fact_payment_rate table)")
     p.add_argument("--out", default=None, help="output .xlsx (default: handoffs/BlueDrop template_<as-of>.xlsx)")
     args = p.parse_args(argv)
+
+    schedule = read_csv(os.path.join(args.dir, layout.table_file("pump_schedule")))
+    states = {r["subject_id"]: r.get("state", "") for r in schedule}
+    known = sorted({r["village"] for r in schedule if r.get("village")})
+
+    # ---- the saved village list: seed, add, remove -------------------------- #
+    list_path = village_list_path()
+    if os.path.isfile(list_path):
+        saved = read_village_list(list_path)
+    elif os.path.exists(args.template):
+        saved, mapped = seed_spelling(template_villages(args.template), known)
+        write_village_list(list_path, saved)
+        print(f"Seeded the village list from {os.path.basename(args.template)} ({len(saved)} villages)")
+        for old, new in mapped:
+            print(f"  spelling: template {old!r} -> Avni {new!r}  (check this)")
+    else:
+        saved = []
+    adding = [n for a in args.add for n in split_names(a)]
+    for f in args.add_file:
+        with open(f, encoding="utf-8-sig") as fh:
+            adding += split_names(fh.read())
+    removing = {n.lower() for r in args.remove for n in split_names(r)}
+    if adding or removing:
+        current = {v.lower() for v in saved}
+        new = [v for v in resolve(adding, known, args.allow_unknown) if v.lower() not in current]
+        new = list(dict.fromkeys(new))
+        gone = [v for v in saved if v.lower() in removing]
+        saved = [v for v in saved if v.lower() not in removing] + new
+        write_village_list(list_path, saved)
+        print(f"Village list   : +{len(new)} added, -{len(gone)} removed, {len(saved)} now")
+        if removing - {v.lower() for v in gone}:
+            print(f"! {len(removing - {v.lower() for v in gone})} name(s) to remove were not on the list")
+    if args.list:
+        on = {v.lower() for v in saved}
+        print(f"Village list ({len(saved)}) at {list_path}:")
+        for n, v in enumerate(saved, 1):
+            print(f"  {n:>2}. {v}" + ("" if v in known else "   (not in the pump schedule)"))
+        rest = [k for k in known if k.lower() not in on]
+        print(f"Villages in the data not on the list ({len(rest)}):")
+        for v in rest:
+            print(f"      {v}")
+        return 0
 
     log_path = args.log or newest_submission_log(args.dir)
     as_of = re.search(r"(\d{8})", os.path.basename(log_path))
     as_of = as_of.group(1) if as_of else datetime.date.today().strftime("%Y%m%d")
 
     if args.village:
-        villages, source = args.village, "--village"
+        villages, source = resolve(args.village, known, args.allow_unknown), "--village (this run only)"
     elif args.all_villages:
-        villages, source = None, "all villages in the log"
-    elif os.path.exists(args.template):
-        villages, source = template_villages(args.template), os.path.basename(args.template)
-        if not villages:
-            sys.exit(f"No villages found in column B of {args.template}; use --village or --all-villages.")
+        villages, source = None, "all villages in the log (this run only)"
+    elif saved:
+        villages, source = saved, os.path.relpath(list_path, REPO_ROOT) if list_path.startswith(REPO_ROOT) else list_path
     else:
-        sys.exit(f"Template {args.template} not found; use --template, --village or --all-villages.")
+        sys.exit(f"No village list at {list_path} and no template to seed it from. "
+                 "Add villages with --add / --add-file, or use --village / --all-villages.")
 
-    states = {r["subject_id"]: r.get("state", "") for r in read_csv(os.path.join(args.dir, PREFIX + "pump_schedule.csv"))}
     periods, order, amounts, paid, summary, missing = build(
         read_csv(log_path), states, rate_lookup(args.dir, args.rate), villages)
 
@@ -338,7 +484,7 @@ def main(argv=None):
     print("Cycles by status: " + ", ".join(f"{k} {v}" for k, v in sorted(summary.items())))
     print(f"Valid (paid)   : {len(paid)} cycles, INR {sum(r['amount_inr'] for r in paid)}")
     if missing:
-        print(f"! {len(missing)} village(s) from the template have no cycles in this log; their rows are blank.")
+        print(f"! {len(missing)} village(s) on the list have no cycles in this log; their rows are blank.")
     print(f"Wrote          : {os.path.relpath(out, REPO_ROOT)}")
     return 0
 

@@ -82,6 +82,15 @@ glance:
   one row per photo, one column per field.
 - New filters: Avni status and photo labelling progress.
 
+### BlueDrop sheet
+
+- The villages on the sheet come from a shared list,
+  `120-raw/labelling-app-reviews/bluedrop_villages.txt` (on Box when mounted).
+  It is data, never in the repo. The first run seeds it from the team
+  template. `make_bluedrop.py --list / --add / --add-file / --remove` manage it.
+  Names are matched to Avni's spelling, and unknown names are refused unless
+  `--allow-unknown` is given.
+
 ### Tables
 
 - Rewording of the self-report survey form handled: 13 newly seen questions
