@@ -26,7 +26,7 @@ folder names are in 2-code/20-programs/avni_pipeline/layout.py):
 
     120-raw/labelling-app-pull_<UTC>.json   raw snapshots (tables --save-raw; box archives them)
     120-raw/media/            field photos (media, tables --fetch-media)
-    120-raw/labelling-app-reviews/          review decisions, photo labels (review)
+    120-raw/labelling-app-reviews/          photo labels (review)
     123-clean/                tables, labelling-app-report.html, labelling-app-review_logs/ (tables, logs)
 
 The defaults of every command follow that layout: the local mirror for
@@ -59,9 +59,9 @@ COMMANDS = {
     "tables": ("avni_to_tables", "pull/transform -> CSV tables + HTML report"),
     "media": ("fetch_media", "download the field photos into 120-raw/media/"),
     "box": ("sync_box", "publish the local build (tables, photos, snapshot) to Box Drive"),
-    "review": ("review_app", "local UI to approve/reject submissions, saved to CSV"),
-    "logs": ("export_review_logs", "submission / follow-up / approval logs from Avni approvals"),
-    "sheets": ("export_to_sheets", "push review logs, review sheet and image labels to Google Sheets"),
+    "review": ("review_app", "local UI to browse submissions and label field photos"),
+    "logs": ("export_review_logs", "download the Avni review decisions as submission / follow-up / approval logs"),
+    "sheets": ("export_to_sheets", "push the Avni review logs and photo labels to Google Sheets"),
 }
 
 

@@ -26,7 +26,7 @@ It produces analysis *inputs*. It does no analysis.
 | `1-data/12-avni/` | Local mirror of the Box data folder. Fully gitignored. |
 | `1-data/12-avni/120-raw/` | Append-only raw API snapshots, `labelling-app-pull_<UTC>.json`. |
 | `1-data/12-avni/120-raw/media/` | Field photos, `<uuid>.jpg` + `_media_manifest.csv`. Add-only; shared with the R pipeline. |
-| `1-data/12-avni/120-raw/labelling-app-reviews/` | Reviewer decisions and photo labels from the review UI. Human input; append-only log. |
+| `1-data/12-avni/120-raw/labelling-app-reviews/` | Photo labels from the review UI. Human input; append-only log. |
 | `1-data/12-avni/123-clean/` | Derived CSV tables, report, `labelling-app-voided/`, `labelling-app-review_logs/`. Rewritten each run. |
 | `1-data/12-avni/122-tidy/`, `124-constructed/` | Sidecars only: a colleague's R pipeline writes these on Box, not this repo. |
 | `1-data/12-avni/archive/` | Retired folders, mirrored from Box. Left alone. |

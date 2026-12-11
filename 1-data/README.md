@@ -7,7 +7,7 @@ repository owns** — Box is the system of record, this is a working copy.
 12-avni/
   120-raw/          append-only raw API snapshots  (labelling-app-pull_<UTC>.json)
     media/          field photos (add-only)
-    labelling-app-reviews/  review decisions and photo labels (append-only log)
+    labelling-app-reviews/  photo labels from the review UI (append-only log)
   122-tidy/         not ours: a colleague's R pipeline (sidecar only here)
   123-clean/        derived tables, report, labelling-app-review_logs/ (rewritten each run)
   124-constructed/  not ours: a colleague's R pipeline (sidecar only here)
@@ -20,7 +20,7 @@ The folder names are code constants in
 ## What belongs here
 
 Only what the pipeline reads and writes: raw snapshots in `120-raw/`, photos in
-`120-raw/media/`, review decisions and photo labels in `120-raw/labelling-app-reviews/`, and derived outputs in
+`120-raw/media/`, photo labels in `120-raw/labelling-app-reviews/`, and derived outputs in
 `123-clean/`. Each folder carries a sidecar `.md` describing what lives in it.
 
 ## What must never go here

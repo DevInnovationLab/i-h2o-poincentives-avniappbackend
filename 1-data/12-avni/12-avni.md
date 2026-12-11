@@ -36,7 +36,7 @@ rows — and filtering them is an analysis decision, not a pipeline one.
 ```
 120-raw/          append-only snapshots of what the API returned (labelling-app-pull_<UTC>.json)
   media/          the localised field photos (add-only)
-  labelling-app-reviews/  review decisions and photo labels (human input, append-only)
+  labelling-app-reviews/  photo labels from the review UI (human input, append-only)
 123-clean/        the derived tables, the report and the review logs
 122-tidy/         produced by a colleague's R pipeline, not by this repo
 124-constructed/  produced by a colleague's R pipeline, not by this repo

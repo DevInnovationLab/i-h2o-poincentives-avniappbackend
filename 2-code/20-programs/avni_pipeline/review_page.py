@@ -10,13 +10,16 @@ template itself is safe to keep in the repository.
 The page talks to these endpoints:
 
     GET  /api/state      review periods, items (one per pump cycle, plus other
-                         forms), current review state, photo labels and options
-    POST /api/review     {item_id, decision, reason, reviewer}; decision is
-                         approved | rejected | pending | payment_processed |
-                         payment_not_processed
-    POST /api/label      {media_file, label, reviewer}; an empty label clears it
+                         forms), Avni approval status per form, photo labels
+                         and the label fields per photo question
+    POST /api/label      {media_file, field, value, labelled_by}; an empty value
+                         clears the field
     POST /api/google-export  {folder}; returns {url} or {login_url} to sign in
+    GET  /export/image_labels.csv  current labels, one row per photo
     GET  /media/<file>   a localised field photo
+
+Nothing here approves or rejects: that happens in the Avni app, and the page
+only shows Avni's status.
 """
 
 HTML = r"""<!doctype html>
@@ -24,7 +27,7 @@ HTML = r"""<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Submission Review</title>
+<title>Submissions and photo labels</title>
 <style>
 :root {
   --bg: #f6f7f9; --panel: #ffffff; --text: #1d2330; --muted: #5d6677;
@@ -85,27 +88,34 @@ h4.other { font-size: 12px; color: var(--muted); text-transform: uppercase; lett
 .badge.rejected, .badge.missed { color: var(--bad); background: var(--bad-bg); }
 .badge.pending { color: var(--pend); background: var(--pend-bg); }
 .badge.overdue { color: var(--late); background: var(--late-bg); }
-.badge.in_progress, .badge.form { color: var(--muted); background: var(--chip); }
+.badge.in_progress, .badge.form, .badge.no_record, .badge.no_survey { color: var(--muted); background: var(--chip); }
 .badge.warn { color: var(--warn); background: var(--pend-bg); text-transform: none; font-weight: normal; }
-.card-body { display: grid; grid-template-columns: minmax(0, 1fr) 320px; }
-@media (max-width: 820px) { .card-body { grid-template-columns: 1fr; } }
-.answers { padding: 12px 16px; border-right: 1px solid var(--line); }
+.answers { padding: 12px 16px; }
 .answers table { border-collapse: collapse; width: 100%; }
 .answers td { vertical-align: top; padding: 5px 0; border-bottom: 1px solid var(--line); }
 .answers tr:last-child td { border-bottom: 0; }
-.answers td.q { color: var(--muted); width: 55%; padding-right: 14px; font-size: 13px; }
+.answers td.q { color: var(--muted); width: 32%; padding-right: 14px; font-size: 13px; }
 .answers p { margin: 0; }
-.photos { display: flex; flex-wrap: wrap; gap: 6px; }
-.photos img { width: 140px; height: 140px; object-fit: cover; border-radius: 6px;
-  border: 1px solid var(--line); background: var(--chip); display: block; }
-.photo { width: 140px; margin: 0 6px 8px 0; }
-.photo fieldset { border: 0; margin: 4px 0 0; padding: 0; font-size: 12px; }
+.photos { display: flex; flex-wrap: wrap; gap: 10px; }
+.photo { width: 230px; border: 1px solid var(--line); border-radius: 8px; padding: 6px;
+  background: var(--bg); }
+.photo img { width: 100%; height: 200px; object-fit: cover; border-radius: 6px;
+  background: var(--chip); display: block; }
+.photo.done { border-color: var(--ok); }
+.photo fieldset { border: 0; margin: 6px 0 0; padding: 0; font-size: 12px; }
+.photo legend { font-weight: 600; font-size: 12px; padding: 0; display: flex; gap: 6px; width: 100%; }
+.photo legend button.link { margin-left: auto; font-weight: normal; }
 .photo fieldset label { display: flex; gap: 4px; align-items: flex-start; padding: 1px 0; cursor: pointer; }
 .photo fieldset input { margin: 2px 0 0; }
-.photo .who { color: var(--muted); font-size: 11px; }
+.photo select { width: 100%; padding: 3px 4px; font-size: 12px; }
+.photo .hint { color: var(--muted); font-style: italic; }
+.photo .who { color: var(--muted); font-size: 11px; margin-top: 6px; }
 .photo .stale { color: var(--warn); font-size: 11px; }
-.photo.labelled img { border-color: var(--ok); }
 .photo .lerr { color: var(--bad); font-size: 11px; }
+button.link { border: 0; background: none; color: var(--accent); padding: 0 2px;
+  text-decoration: underline; cursor: pointer; font-size: 11px; }
+.avni { font-size: 12px; color: var(--muted); }
+.avni .comment { font-style: italic; }
 .export { display: flex; gap: 6px; align-items: center; font-size: 13px; }
 .export input { width: 230px; }
 .export button { border: 1px solid var(--accent); background: var(--accent); color: #fff;
@@ -113,25 +123,9 @@ h4.other { font-size: 12px; color: var(--muted); text-transform: uppercase; lett
 .export button:disabled { opacity: .5; cursor: default; }
 .export-msg { font-size: 12px; color: var(--muted); }
 .missing { color: var(--muted); font-size: 12px; font-style: italic; }
-.decide { padding: 12px 16px; display: flex; flex-direction: column; gap: 8px; }
-.decide textarea { width: 100%; min-height: 64px; resize: vertical; }
-.decide .buttons { display: flex; gap: 8px; }
-.decide button { border: 1px solid var(--line); background: var(--chip); border-radius: 6px;
-  padding: 6px 12px; cursor: pointer; }
-.decide button.approve { background: var(--ok); border-color: var(--ok); color: #fff; }
-.decide button.reject { background: var(--bad); border-color: var(--bad); color: #fff; }
-.decide button.reset { margin-left: auto; }
-.decide button:disabled { opacity: .5; cursor: default; }
-.decide button.pay { align-self: flex-start; }
-.decide button.link { border: 0; background: none; color: var(--accent); padding: 0 4px; text-decoration: underline; }
 .paid { font-size: 13px; }
-.subhead { font-size: 13px; color: var(--muted); margin: 4px 0 6px; }
+.subhead { font-size: 13px; color: var(--muted); margin: 4px 0 6px; display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
 .subhead + table { margin-bottom: 14px; }
-.current { font-size: 13px; }
-.current .reason { white-space: pre-wrap; }
-.err { color: var(--bad); font-size: 13px; min-height: 1em; }
-.history { font-size: 12px; color: var(--muted); }
-.history ol { margin: 4px 0 0; padding-left: 18px; }
 footer { color: var(--muted); font-size: 12px; margin-top: 28px; }
 .notice { color: var(--warn); background: var(--pend-bg); border-radius: 6px; padding: 6px 10px;
   font-size: 13px; margin-bottom: 12px; }
@@ -143,12 +137,12 @@ code { font-size: 12px; }
 <body>
 <header>
   <div>
-    <h1>Submission review</h1>
+    <h1>Submissions and photo labels</h1>
     <div class="meta" id="meta">Loading…</div>
   </div>
   <div class="spacer"></div>
-  <label class="reviewer">Reviewer <input type="text" id="reviewer" placeholder="your name" size="16"></label>
-  <a href="/export/review_status.csv" download>Download status CSV</a>
+  <label class="reviewer">Your name <input type="text" id="reviewer" placeholder="needed to label" size="16"></label>
+  <a href="/export/image_labels.csv" download>Download labels CSV</a>
   <div class="export" id="export">
     <input type="text" id="gfolder" title="Folder in your Google Drive" placeholder="My Drive/…">
     <button id="gexport">Export to Google Sheets</button>
@@ -156,7 +150,7 @@ code { font-size: 12px; }
   </div>
 </header>
 <main>
-  <div class="notice" id="orphans"></div>
+  <div class="notice" id="notice"></div>
   <div class="toolbar">
     <span class="label">Period</span>
     <select id="period"></select>
@@ -171,8 +165,12 @@ code { font-size: 12px; }
     <div class="chips" id="timing-filter"></div>
   </div>
   <div class="toolbar">
-    <span class="label">Review</span>
+    <span class="label">Avni</span>
     <div class="chips" id="status-filter"></div>
+  </div>
+  <div class="toolbar">
+    <span class="label">Photos</span>
+    <div class="chips" id="photo-filter"></div>
   </div>
   <div id="list"></div>
   <footer id="footer"></footer>
@@ -181,11 +179,15 @@ code { font-size: 12px; }
 "use strict";
 const TZ = "Asia/Kolkata";
 const TIMING = {on_time: "On time", overdue: "Overdue", missed: "Missed", in_progress: "In progress"};
+const AVNI = {pending: "Pending", approved: "Approved", rejected: "Rejected",
+              no_record: "No approval record", no_survey: "No survey"};
+const RADIO_MAX = 5;          // more options than this become a drop-down
 let STATE = null;
 let period = null;
 let selected = [];
 let statusFilter = "all";
 let timingFilter = "all";
+let photoFilter = "all";
 
 const esc = s => String(s ?? "").replace(/[&<>"']/g,
   c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
@@ -209,6 +211,7 @@ function readHash() {
   if (p.has("period")) period = p.get("period");
   if (p.has("status")) statusFilter = p.get("status");
   if (p.has("timing")) timingFilter = p.get("timing");
+  if (p.has("photos")) photoFilter = p.get("photos");
 }
 function writeHash() {
   const p = new URLSearchParams();
@@ -216,6 +219,7 @@ function writeHash() {
   selected.forEach(v => p.append("v", v));
   if (statusFilter !== "all") p.set("status", statusFilter);
   if (timingFilter !== "all") p.set("timing", timingFilter);
+  if (photoFilter !== "all") p.set("photos", photoFilter);
   history.replaceState(null, "", "#" + p.toString());
 }
 
@@ -230,25 +234,22 @@ async function load() {
   const m = STATE.meta;
   document.getElementById("meta").innerHTML =
     `Data pulled ${esc(fmt(m.pulled_at))} · rolling ${STATE.cycle_days}-day cycles, as scheduled in Avni · ` +
-    `reviews <code>${esc(m.review_dir)}</code>`;
+    `labels <code>${esc(m.labels_path)}</code>`;
+  document.getElementById("notice").textContent = m.approvals_note || "";
   document.getElementById("footer").innerHTML =
-    `One review per pump per cycle. The first cycle is due on the pump's first survey due date; each later ` +
+    `Approving and rejecting happen in the Avni app; the status shown here is Avni's, from ` +
+    `<code>${esc(m.raw_path || "no raw pull")}</code>. Run <code>python3 Main.py logs</code> to download ` +
+    `the review logs. The first cycle is due on the pump's first survey due date; each later ` +
     `cycle is due ${STATE.cycle_days} days after the previous cycle's survey came in, or ${STATE.cycle_days} days ` +
     `after the previous due date if that cycle was missed. A cycle is on time if its survey came in on or before ` +
     `the due date, overdue if up to ${STATE.cycle_days - 1} days later, missed if nothing came in by then, and in ` +
-    `progress if that window was still open on the pull date (${esc(day(STATE.as_of_date))}). Further surveys on ` +
-    `the same day count towards the same cycle; a survey on a later day fills the next cycle. ` +
-    `Every action is appended to <code>${esc(m.log_path)}</code>; ` +
-    `<code>${esc(m.status_path)}</code> is the review sheet, one row per pump cycle (open it in Excel or import it into Google Sheets).`;
+    `progress if that window was still open on the pull date (${esc(day(STATE.as_of_date))}). ` +
+    `Every label change is appended to <code>${esc(m.labels_path)}</code>.`;
   const sel = document.getElementById("period");
   sel.innerHTML = STATE.periods.map(p => `<option value="${esc(p.review_date)}">` +
     `Review ${esc(day(p.review_date))} — cycles due ${esc(dayShort(p.start))} to ${esc(dayShort(p.end))}` +
     `${p.complete ? "" : " (not yet due)"}</option>`).join("");
   sel.value = period;
-  const n = STATE.orphaned_reviews || 0;
-  document.getElementById("orphans").textContent = n ? `${n} reviewed item${n == 1 ? "" : "s"} in the ` +
-    `review log no longer match${n == 1 ? "es" : ""} any cycle or form in this data (a re-pull moved the ` +
-    `cycle's due date). Their decisions are kept in the log but not shown here.` : "";
   sel.onchange = () => { period = sel.value; writeHash(); render(); };
   const g = STATE.google, gf = document.getElementById("gfolder");
   gf.value = store("review.gfolder") || g.folder;
@@ -260,9 +261,125 @@ async function load() {
   render();
 }
 
-function reviewOf(id) { return STATE.reviews[id] || {status: "pending", history: [], payment_processed: false}; }
-function statusOf(it) { return reviewOf(it.item_id).status; }
+// ---- Avni status ---------------------------------------------------------
+function avniOf(sub) { return STATE.approvals[sub.encounter_id] || null; }
+function avniKey(it) {
+  if (!it.submissions.length) return "no_survey";
+  const st = it.submissions.map(s => (avniOf(s) || {}).status || "no_record");
+  for (const k of ["rejected", "pending", "no_record"]) if (st.includes(k)) return k;
+  return "approved";
+}
+function avniHtml(sub) {
+  const a = avniOf(sub);
+  if (!a) return `<span class="avni">Avni: <span class="badge no_record">no approval record</span></span>`;
+  const by = a.status !== "pending" && a.by ? ` by ${esc(a.by)}, ${esc(fmt(a.at))}` : "";
+  return `<span class="avni">Avni: <span class="badge ${esc(a.status)}">${esc(a.status)}</span>${by}` +
+    `${a.comment ? ` <span class="comment">“${esc(a.comment)}”</span>` : ""}</span>`;
+}
 
+// ---- photo labels --------------------------------------------------------
+function fieldsFor(question) {
+  const cfg = STATE.label_config, q = (question || "").toLowerCase();
+  for (const e of cfg.by_question)
+    if (e.match.some(m => q.includes(m.toLowerCase()))) return cfg.common.concat(e.fields);
+  return cfg.common;
+}
+function valuesOf(file) {
+  const out = {};
+  for (const [f, v] of Object.entries(STATE.labels[file] || {})) out[f] = v.value;
+  return out;
+}
+function offered(field, values) {
+  if (!field.depends_on) return field.options;
+  const chosen = values[field.depends_on];
+  return chosen ? field.options.filter(o => !o.when || o.when.includes(chosen)) : [];
+}
+function photoDone(file, question) {
+  const values = valuesOf(file);
+  return fieldsFor(question).every(f => values[f.id] || !offered(f, values).length);
+}
+function itemPhotos(it) {
+  const out = [];
+  it.submissions.forEach(s => s.answers.forEach(a => a.photos.forEach(f => out.push([f, a.question]))));
+  return out;
+}
+function photoKey(it) {
+  const ph = itemPhotos(it);
+  if (!ph.length) return "none";
+  return ph.every(([f, q]) => photoDone(f, q)) ? "done" : "todo";
+}
+
+function fieldHtml(file, field, values, fields) {
+  const opts = offered(field, values), cur = values[field.id] || "";
+  const name = `lbl-${file}-${field.id}`;
+  const clear = cur ? ` <button class="link" data-clear="${esc(field.id)}">clear</button>` : "";
+  let body;
+  if (!opts.length) {
+    const dep = fields.find(f => f.id === field.depends_on);
+    body = `<div class="hint">Pick ${esc(dep ? dep.label.toLowerCase() : field.depends_on)} first</div>`;
+  } else if (opts.length <= RADIO_MAX) {
+    body = opts.map(o => `<label><input type="radio" name="${esc(name)}" data-field="${esc(field.id)}" ` +
+      `value="${esc(o.value)}"${cur === o.value ? " checked" : ""}> <span>${esc(o.label || o.value)}</span></label>`).join("");
+  } else {
+    body = `<select data-field="${esc(field.id)}"><option value="">—</option>` + opts.map(o =>
+      `<option value="${esc(o.value)}"${cur === o.value ? " selected" : ""}>${esc(o.label || o.value)}</option>`).join("") +
+      `</select>`;
+  }
+  const stale = cur && !opts.some(o => o.value === cur)
+    ? `<div class="stale">Labelled “${esc(cur)}”, no longer an option</div>` : "";
+  return `<fieldset><legend>${esc(field.label)}${clear}</legend>${body}${stale}</fieldset>`;
+}
+
+function photoHtml(file, question) {
+  const values = valuesOf(file), cur = STATE.labels[file] || {};
+  const fields = fieldsFor(question);
+  const last = Object.values(cur).sort((a, b) => a.recorded_at < b.recorded_at ? 1 : -1)[0];
+  const who = last ? `<div class="who">Last labelled by ${esc(last.labelled_by)}, ${esc(fmt(last.recorded_at))}</div>` : "";
+  return `<div class="photo${photoDone(file, question) ? " done" : ""}" data-file="${esc(file)}">` +
+    `<a href="/media/${encodeURIComponent(file)}" target="_blank" rel="noopener" title="Open full size">` +
+    `<img loading="lazy" src="/media/${encodeURIComponent(file)}" alt=""></a>` +
+    fields.map(f => fieldHtml(file, f, values, fields)).join("") + `${who}<div class="lerr"></div></div>`;
+}
+
+async function label(file, field, value) {
+  const labelled_by = document.getElementById("reviewer").value.trim();
+  const showErr = msg => {
+    const box = document.querySelector(`.photo[data-file="${CSS.escape(file)}"] .lerr`);
+    if (box) box.textContent = msg;
+  };
+  if (!labelled_by) { render(); showErr("Enter your name (top right) first."); return; }
+  try {
+    const r = await fetch("/api/label", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({media_file: file, field, value, labelled_by})});
+    const body = await r.json();
+    if (!r.ok) throw new Error(body.error || r.statusText);
+    if (Object.keys(body.fields).length) STATE.labels[file] = body.fields; else delete STATE.labels[file];
+    render();
+  } catch (e) {
+    render();
+    showErr("Not saved: " + e.message);
+  }
+}
+
+async function exportToGoogle() {
+  const btn = document.getElementById("gexport"), msg = document.getElementById("gmsg");
+  const folder = document.getElementById("gfolder").value.trim();
+  store("review.gfolder", folder);
+  btn.disabled = true; msg.textContent = "Exporting…";
+  try {
+    const r = await fetch("/api/google-export", {method: "POST",
+      headers: {"Content-Type": "application/json"}, body: JSON.stringify({folder})});
+    const body = await r.json();
+    if (!r.ok) throw new Error(body.error || r.statusText);
+    if (body.login_url) { location.href = body.login_url; return; }   // sign in, then Google returns here
+    msg.innerHTML = `Exported: <a href="${esc(body.url)}" target="_blank" rel="noopener">open sheet</a>`;
+  } catch (e) {
+    msg.textContent = "Export failed: " + e.message;
+  }
+  btn.disabled = false;
+}
+
+// ---- list ----------------------------------------------------------------
 function renderChips(id, keys, current, labels, counts, onPick) {
   document.getElementById(id).innerHTML = keys.map(k =>
     `<button class="chip" data-k="${esc(k)}" aria-pressed="${current === k}">${esc(labels[k] || k)}` +
@@ -298,66 +415,6 @@ function answersHtml(sub) {
   }).join("") + "</table>";
 }
 
-function optionsFor(question) {
-  const cfg = STATE.label_options, q = (question || "").toLowerCase();
-  for (const [key, opts] of Object.entries(cfg.by_question || {}))
-    if (q.includes(key.toLowerCase())) return opts;
-  return cfg.default;
-}
-
-function photoHtml(file, question) {
-  const cur = STATE.labels[file];
-  const opts = optionsFor(question);
-  const name = "lbl-" + file;
-  const offered = !cur || opts.some(o => o.value === cur.label);
-  const radios = opts.map(o => `<label><input type="radio" name="${esc(name)}" value="${esc(o.value)}"` +
-      `${cur && cur.label === o.value ? " checked" : ""}> <span>${esc(o.label || o.value)}</span></label>`).join("");
-  const who = cur ? `<div class="who">${esc(cur.reviewer)}, ${esc(fmt(cur.recorded_at))} ` +
-      `<button class="link" data-clear="${esc(file)}">clear</button></div>` : "";
-  const stale = offered ? "" : `<div class="stale">Labelled “${esc(cur.label)}”, no longer an option</div>`;
-  return `<div class="photo${cur ? " labelled" : ""}" data-file="${esc(file)}">` +
-    `<a href="/media/${encodeURIComponent(file)}" target="_blank" rel="noopener">` +
-    `<img loading="lazy" src="/media/${encodeURIComponent(file)}" alt=""></a>` +
-    `<fieldset><legend class="sr-only"></legend>${radios}</fieldset>${stale}${who}<div class="lerr"></div></div>`;
-}
-
-async function label(file, value, box) {
-  const err = box.querySelector(".lerr");
-  const reviewer = document.getElementById("reviewer").value.trim();
-  err.textContent = "";
-  if (!reviewer) { err.textContent = "Enter your name as reviewer first."; render(); return; }
-  try {
-    const r = await fetch("/api/label", {method: "POST", headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({media_file: file, label: value, reviewer})});
-    const body = await r.json();
-    if (!r.ok) throw new Error(body.error || r.statusText);
-    if (body.label) STATE.labels[file] = body.label; else delete STATE.labels[file];
-    render();
-  } catch (e) {
-    render();
-    const again = document.querySelector(`.photo[data-file="${CSS.escape(file)}"] .lerr`);
-    if (again) again.textContent = "Not saved: " + e.message;
-  }
-}
-
-async function exportToGoogle() {
-  const btn = document.getElementById("gexport"), msg = document.getElementById("gmsg");
-  const folder = document.getElementById("gfolder").value.trim();
-  store("review.gfolder", folder);
-  btn.disabled = true; msg.textContent = "Exporting…";
-  try {
-    const r = await fetch("/api/google-export", {method: "POST",
-      headers: {"Content-Type": "application/json"}, body: JSON.stringify({folder})});
-    const body = await r.json();
-    if (!r.ok) throw new Error(body.error || r.statusText);
-    if (body.login_url) { location.href = body.login_url; return; }   // sign in, then Google returns here
-    msg.innerHTML = `Exported: <a href="${esc(body.url)}" target="_blank" rel="noopener">open sheet</a>`;
-  } catch (e) {
-    msg.textContent = "Export failed: " + e.message;
-  }
-  btn.disabled = false;
-}
-
 function timingBadge(it) {
   if (it.kind === "other_form") return `<span class="badge form">${esc(it.submissions[0].encounter_type)}</span>`;
   let label = TIMING[it.timeliness];
@@ -365,56 +422,27 @@ function timingBadge(it) {
   return `<span class="badge ${esc(it.timeliness)}">${esc(label)}</span>`;
 }
 
-function decideHtml(it) {
-  const rv = reviewOf(it.item_id);
-  const subs = it.submissions;
-  const modified = rv.reviewed_at && subs.some(s => s.last_modified_at && s.last_modified_at > rv.reviewed_at);
-  const decided = rv.status === "approved" || rv.status === "rejected";
-  const current = !decided ? `<div class="current missing">Not reviewed yet.</div>` :
-    `<div class="current">Payment <span class="badge ${rv.status}">${rv.status}</span> by ${esc(rv.reviewer)}, ` +
-    `${esc(fmt(rv.reviewed_at))}${rv.reason ? `<div class="reason">“${esc(rv.reason)}”</div>` : ""}</div>`;
-  const hist = rv.history.length > 1 ? `<details class="history"><summary>${rv.history.length} actions</summary><ol>` +
-    rv.history.map(h => `<li>${esc(h.decision.replace(/_/g, " "))} · ${esc(h.reviewer)} · ${esc(fmt(h.recorded_at))}` +
-      `${h.reason ? " · “" + esc(h.reason) + "”" : ""}</li>`).join("") + `</ol></details>` : "";
-  const payment = rv.status !== "approved" ? "" : rv.payment_processed
-    ? `<div class="paid"><span class="badge approved">Payment processed</span> ${esc(rv.payment_by || "")}, ${esc(fmt(rv.payment_at))}
-       <button class="link" data-d="payment_not_processed">undo</button></div>`
-    : `<button class="pay" data-d="payment_processed">Mark payment processed</button>`;
-  return `<div class="decide">
-      ${current}${hist}
-      ${modified ? `<span class="badge warn">edited in Avni after review</span>` : ""}
-      <textarea placeholder="Remarks / issues (required to reject)">${decided ? esc(rv.reason) : ""}</textarea>
-      <div class="buttons">
-        <button class="approve" data-d="approved">Approve payment</button>
-        <button class="reject" data-d="rejected">Reject</button>
-        ${rv.status !== "pending" ? `<button class="reset" data-d="pending" title="Withdraw the decision">Reset</button>` : ""}
-      </div>
-      ${payment}
-      <div class="err"></div>
-    </div>`;
-}
-
 function cardHtml(it) {
-  const st = statusOf(it);
+  const st = avniKey(it);
   const subs = it.submissions;
   const cycle = isCycle(it) ? `<span class="title">Cycle ${it.cycle_number}</span>` +
     `<span class="sub">due ${esc(day(it.cycle_due_date))} · next ${esc(day(it.next_due_date))}</span>` : "";
   const head = `<div class="card-head">
       ${cycle}${timingBadge(it)}
       ${isCycle(it) ? `<span class="sub">${subs.length} submission${subs.length == 1 ? "" : "s"}</span>` : ""}
-      <span class="badge ${st}">${st}</span>
+      ${subs.length ? `<span class="badge ${st}">Avni: ${esc(AVNI[st].toLowerCase())}</span>` : ""}
     </div>`;
   let body;
   if (subs.length) {
-    body = subs.map(s => `<div class="subhead">Submitted ${esc(fmt(s.completed_at))} by <b>${esc(s.submitted_by)}</b>` +
-      ` · <code>${esc(s.encounter_id)}</code></div>${answersHtml(s)}`).join("");
+    body = subs.map(s => `<div class="subhead"><span>Submitted ${esc(fmt(s.completed_at))} by <b>${esc(s.submitted_by)}</b>` +
+      ` · <code>${esc(s.encounter_id)}</code></span>${avniHtml(s)}</div>${answersHtml(s)}`).join("");
   } else if (it.timeliness === "in_progress") {
     body = `<p>No survey yet. The cycle runs to ${esc(day(it.cycle_end_date))}.</p>`;
   } else {
     body = `<p>No survey came in for this cycle by ${esc(day(it.cycle_end_date))}.</p>`;
   }
   return `<article class="card ${st}" data-id="${esc(it.item_id)}">${head}
-    <div class="card-body"><div class="answers">${body}</div>${decideHtml(it)}</div></article>`;
+    <div class="card-body"><div class="answers">${body}</div></div></article>`;
 }
 
 function pumpSummary(items) {
@@ -436,11 +464,17 @@ function render() {
     (timingFilter === "other" ? !isCycle(it) : it.timeliness === timingFilter));
 
   const sCounts = {all: timed.length};
-  timed.forEach(it => sCounts[statusOf(it)] = (sCounts[statusOf(it)] || 0) + 1);
-  renderChips("status-filter", ["all", "pending", "approved", "rejected"], statusFilter,
-    {all: "All", pending: "Pending", approved: "Approved", rejected: "Rejected"}, sCounts,
-    k => { statusFilter = k; writeHash(); render(); });
-  const shown = timed.filter(it => statusFilter === "all" || statusOf(it) === statusFilter);
+  timed.forEach(it => sCounts[avniKey(it)] = (sCounts[avniKey(it)] || 0) + 1);
+  renderChips("status-filter", ["all", "pending", "approved", "rejected", "no_record", "no_survey"], statusFilter,
+    {all: "All", ...AVNI}, sCounts, k => { statusFilter = k; writeHash(); render(); });
+  const byStatus = timed.filter(it => statusFilter === "all" || avniKey(it) === statusFilter);
+
+  const pCounts = {all: byStatus.length};
+  byStatus.forEach(it => pCounts[photoKey(it)] = (pCounts[photoKey(it)] || 0) + 1);
+  renderChips("photo-filter", ["all", "todo", "done", "none"], photoFilter,
+    {all: "All", todo: "Need labels", done: "All labelled", none: "No photos"}, pCounts,
+    k => { photoFilter = k; writeHash(); render(); });
+  const shown = byStatus.filter(it => photoFilter === "all" || photoKey(it) === photoFilter);
 
   const html = selected.map(v => {
     const head = `<h2 class="village">${esc(v)}</h2>`;
@@ -462,36 +496,11 @@ function render() {
     }).join("");
   }).join("");
   document.getElementById("list").innerHTML = html || `<div class="empty">Pick a village above.</div>`;
-  document.querySelectorAll(".card button[data-d]").forEach(b => b.onclick = () => decide(b));
-  document.querySelectorAll(".photo input[type=radio]").forEach(i => i.onchange = () =>
-    label(i.closest(".photo").dataset.file, i.value, i.closest(".photo")));
+  const fileOf = el => el.closest(".photo").dataset.file;
+  document.querySelectorAll(".photo input[type=radio], .photo select").forEach(i => i.onchange = () =>
+    label(fileOf(i), i.dataset.field, i.value));
   document.querySelectorAll(".photo button[data-clear]").forEach(b => b.onclick = () =>
-    label(b.dataset.clear, "", b.closest(".photo")));
-}
-
-async function decide(button) {
-  const card = button.closest(".card");
-  const err = card.querySelector(".err");
-  const reviewer = document.getElementById("reviewer").value.trim();
-  const decision = button.dataset.d;
-  const isPayment = decision.startsWith("payment_");
-  const reason = isPayment ? "" : card.querySelector("textarea").value.trim();
-  err.textContent = "";
-  if (!reviewer) { err.textContent = "Enter your name as reviewer (top right) first."; return; }
-  if (decision === "rejected" && !reason) { err.textContent = "A rejection needs a reason."; return; }
-  card.querySelectorAll("button").forEach(b => b.disabled = true);
-  try {
-    const r = await fetch("/api/review", {method: "POST", headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({item_id: card.dataset.id, decision, reason, reviewer})});
-    const body = await r.json();
-    if (!r.ok) throw new Error(body.error || r.statusText);
-    STATE.reviews[card.dataset.id] = body.review;
-    if (body.warning) alert(body.warning);
-    render();
-  } catch (e) {
-    err.textContent = "Not saved: " + e.message;
-    card.querySelectorAll("button").forEach(b => b.disabled = false);
-  }
+    label(fileOf(b), b.dataset.clear, ""));
 }
 
 const rev = document.getElementById("reviewer");

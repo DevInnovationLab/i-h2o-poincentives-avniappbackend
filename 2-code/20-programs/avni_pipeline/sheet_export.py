@@ -2,14 +2,14 @@
 """
 sheet_export.py
 ---------------
-What goes into a Google Sheets export: the review data on disk, gathered into
-``(tab name, columns, rows)`` tables for ``gdrive.export_tables``.
+What goes into a Google Sheets export: the Avni review logs and the photo
+labels on disk, gathered into ``(tab name, columns, rows)`` tables for
+``gdrive.export_tables``.
 
     <logs_dir>/submission_log_<date>.csv   \\
     <logs_dir>/followup_log_<date>.csv      }  the newest date only (Main.py logs)
     <logs_dir>/approval_log_<date>.csv     /
-    <review_dir>/review_status.csv            the review app's sheet
-    <review_dir>/image_labels.csv             -> current label per photo
+    <review_dir>/image_labels.csv             -> current labels, one row per photo
 
 Each source is optional; whatever exists is exported. Nothing here talks to
 Google.
@@ -20,7 +20,7 @@ import glob
 import os
 import re
 
-from . import image_labels, review
+from . import image_labels
 
 LOG_KINDS = (("submission_log", "Submission log"),
              ("followup_log", "Follow-up log"),
@@ -55,13 +55,9 @@ def collect_tables(logs_dir=None, review_dir=None):
                 tables.append((f"{tab} {stamp[:4]}-{stamp[4:6]}-{stamp[6:]}", columns, rows))
                 sources.append(path)
     if review_dir and os.path.isdir(review_dir):
-        status = os.path.join(review_dir, review.STATUS_NAME)
-        if os.path.exists(status):
-            columns, rows = _read(status)
-            tables.append(("Review status (app)", columns, rows))
-            sources.append(status)
         store = image_labels.LabelStore(review_dir)
         if os.path.exists(store.log_path):
-            tables.append(("Image labels", image_labels.CURRENT_COLUMNS, store.current_rows()))
+            columns, rows = store.current_table()
+            tables.append(("Image labels", columns, rows))
             sources.append(store.log_path)
     return tables, sources
