@@ -5,8 +5,8 @@ description: Pull the latest data from Avni (asking the user for an Avni id toke
 
 # BlueDrop template from the latest review logs
 
-Three steps: pull from Avni with a token the user gives you, export the review
-logs, then build `handoffs/BlueDrop template_<as-of>.xlsx`. Run everything from
+Four steps: pull from Avni with a token the user gives you, export the review
+logs, confirm the villages, then build `handoffs/BlueDrop template_<as-of>.xlsx`. Run everything from
 the repo root. Read `AGENTS.md` (Data privacy) first if you haven't this session.
 
 ## 1. Ask for the Avni token
@@ -54,22 +54,61 @@ python3 Main.py logs
   wrong kind of token (access instead of id) or was minted for another
   environment. Ask for a new one.
 
-## 3. Build the BlueDrop Excel
+## 3. Confirm the villages
+
+The sheet has one row per village on the **BlueDrop village list**,
+`bluedrop_villages.txt` in `12-avni/120-raw/labelling-app-reviews/`. The script
+uses the copy on Box if Box Drive is mounted (shared with the team), otherwise
+the local mirror. The list holds real village names: it is data and lives with
+the data. **Never put village names in this skill, the script or anywhere else
+in the repo** (AGENTS.md, Data privacy #6), not even as defaults or examples.
+
+Show the user the current list:
 
 ```bash
-python3 .claude/skills/bluedrop-template/scripts/make_bluedrop.py
+python3 .claude/skills/bluedrop-template/scripts/make_bluedrop.py --list
 ```
 
-It writes `handoffs/BlueDrop template_<as-of>.xlsx`. It never overwrites the
-team's template, `handoffs/BueDrop template.xlsx`.
+The first time, this seeds the list from column B of
+`handoffs/BueDrop template.xlsx`. Where a template name is an unambiguous
+spelling variant of an Avni village, it saves Avni's spelling and prints a
+`spelling:` line. Point those out so the user can confirm them.
+
+Then ask, using AskUserQuestion or a plain question:
+**"These are the BlueDrop villages. Do you want to add any more?"** Show the
+list, and the villages in the data that aren't on it, which `--list` prints
+too. Accept either:
+- **comma-separated names**, e.g. `Village A, Village B`
+  → `--add "Village A, Village B"`
+- **a file of names**, one per line and/or comma-separated, `#` comments allowed
+  → `--add-file <path>`. Read the file first, then pass it.
+
+If the user also wants villages taken off, use `--remove "…"`. Names are
+matched to the pump schedule, ignoring case, and saved in Avni's spelling.
+Duplicates are ignored. If a name matches no village, the script changes
+nothing and suggests the closest matches: ask the user which one they meant.
+Don't guess. Use `--allow-unknown` only if the user confirms the name is right
+and Avni doesn't have it yet.
+
+Adding or removing changes the saved list for everyone who uses it. For one run
+only, without changing the list, use `--village "…"` (repeatable) or
+`--all-villages`.
+
+## 4. Build the BlueDrop Excel
+
+```bash
+python3 .claude/skills/bluedrop-template/scripts/make_bluedrop.py [--add "…"] [--add-file …]
+```
+
+`--add` / `--add-file` / `--remove` can go on the build command itself: the
+list is updated first, then the sheet is built. The script writes
+`handoffs/BlueDrop template_<as-of>.xlsx`. It never overwrites the team's
+template, `handoffs/BueDrop template.xlsx`.
 
 How the sheet is built (details are in the script's docstring):
-- **Rows:** one per village. By default the villages and their order come from
-  column B of `handoffs/BueDrop template.xlsx`. Override with
-  `--village "…"` (repeatable) or `--all-villages`. The template holds real
-  village names, so it is gitignored and lives only on the machines of people
-  who have it. If it is missing, the script stops and says so: ask the user for
-  the template file, or which villages to include.
+- **Rows:** one per village on the list, in its order. A village with no cycles
+  in the log gets a blank row, and the script warns about it. That usually means
+  a spelling mismatch, so check it with `--list`.
 - **Columns:** one per review period, headed by its review date (the 13th or
   27th, from `review_period` in the submission log). A Total row closes the sheet.
 - **Valid submission:** a cycle whose `review_status` is exactly `approved` in
@@ -79,17 +118,19 @@ How the sheet is built (details are in the script's docstring):
   each have their own rate). `--rate N` forces a flat amount.
 - **"Valid cycles" sheet:** lists every paid cycle so the totals can be checked.
 
-## 4. Report back
+## 5. Report back
 
 Tell the user:
 - the as-of date and the three log files written
 - the script's summary: the number of cycles in each status, the number of valid
   cycles, and the INR total
-- any warning, such as template villages that have no cycles in the log, or
+- any change to the village list (added / removed / spelling mapped)
+- any warning, such as listed villages that have no cycles in the log, or
   tables and snapshot that are out of sync
 - the path of the Excel file
 
-Don't paste village names, operator logins or cell contents into the chat
-unless the user asks. The Excel and the logs are data: never commit them, and
+Village names appear in the chat only where the user needs them to decide (the
+list in step 3). Don't paste operator logins or cell contents unless the user
+asks. The Excel and the logs are data: never commit them, and
 never attach them anywhere. `*.xlsx` and `*.csv` are gitignored, so leave it
 that way.
