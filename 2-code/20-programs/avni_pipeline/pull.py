@@ -27,6 +27,7 @@ the rest of the pipeline does not care where the data came from)::
       "enrolments":        [<programEnrolment>, ...],
       "program_encounters":[<programEncounter> + _subject_id, ...],
       "attribution":       {counts used by the QC report},
+      "approval_statuses": [<approval-status record>, ...],  (since 2026-11)
     }
 
 USAGE
@@ -228,6 +229,41 @@ def pull_programs(client, subjects, progress=None):
     return enrolments, program_encounters
 
 
+def pull_approvals(client, progress=None):
+    """Every approval-status record in the org (``/api/approvalStatuses``).
+
+    Avni's approval workflow: each submission of a form that needs approval
+    gets a status record (Pending, then Approved or Rejected by a reviewer in
+    the Avni app). One record per approval action, keyed to the form by
+    ``Entity ID``; ``audit`` names who acted. Always pulled in full (never
+    ``--since``): it is small and the review logs need the whole history.
+
+    The endpoint needs the *approve* privilege, so a token without it gets a
+    403. That must not cost the user the rest of the pull: the error is
+    returned instead of raised, and recorded in the snapshot's meta.
+    """
+    try:
+        records = client.get_all_pages("/api/approvalStatuses",
+                                       lastModifiedDateTime=DEFAULT_SINCE, size=100)
+    except AvniError as err:
+        first = str(err).splitlines()[0]
+        _log(progress, f"Approval statuses: FAILED {first} (continuing without them)")
+        return [], first
+    # The cursor is inclusive of its timestamp, so a record on a page boundary
+    # can come back twice. Records carry no id of their own: dedupe on content.
+    seen, unique = set(), []
+    for rec in records:
+        audit = rec.get("audit") or {}
+        key = (rec.get("Entity ID"), rec.get("Approval status"),
+               rec.get("Status date time"), audit.get("Created at"),
+               audit.get("Last modified at"))
+        if key not in seen:
+            seen.add(key)
+            unique.append(rec)
+    _log(progress, f"Pulled {len(unique)} approval-status record(s).")
+    return unique, ""
+
+
 def pull_all(client, subject_type=None, since=None, progress=print):
     """Full pull: subjects + their encounters + programs, joined client-side.
 
@@ -240,6 +276,7 @@ def pull_all(client, subject_type=None, since=None, progress=print):
     encounters = pull_encounters(client, since, progress)
     attributed, stats = attribute_encounters(subjects, encounters, progress)
     enrolments, program_encounters = pull_programs(client, subjects, progress)
+    approvals, approvals_error = pull_approvals(client, progress)
 
     claims = decode_jwt_claims(client._token) or {}
     meta = {
@@ -253,6 +290,7 @@ def pull_all(client, subject_type=None, since=None, progress=print):
             (datetime.datetime.now(datetime.timezone.utc) - started).total_seconds(), 1),
         "token_user": claims.get("cognito:username") or claims.get("email") or "",
         "subject_fetch_failures": len(failed),
+        "approvals_error": approvals_error,
     }
     return {
         "meta": meta,
@@ -261,6 +299,7 @@ def pull_all(client, subject_type=None, since=None, progress=print):
         "enrolments": enrolments,
         "program_encounters": program_encounters,
         "attribution": stats,
+        "approval_statuses": approvals,
     }
 
 

@@ -200,7 +200,7 @@ ENCOUNTER_COLUMNS = [
     C("is_on_time", "bool01", "", "derived",
       "1 if completed_at <= Max scheduled date timestamp + grace days "
       "(Earliest scheduled date when Max is missing)."),
-    C("submitted_by", "factor", "", "audit.Last modified by (fallback audit.Created by)",
+    C("submitted_by", "factor", "", "first approval record's Created by, else audit.Last modified by, else audit.Created by",
       "User who submitted this encounter."),
     C("created_by", "factor", "", "audit.Created by",
       "User who created the record; for a scheduled visit this is whoever submitted the "
@@ -222,7 +222,7 @@ FACT_KEY_COLUMNS = [
     C("village", "factor", "", "location.Village", "Denormalised for grouping."),
     C("district", "factor", "", "location.District", "Denormalised for grouping."),
     C("state", "factor", "", "location.State", "Denormalised for grouping."),
-    C("submitted_by", "factor", "", "audit.Last modified by (fallback audit.Created by)",
+    C("submitted_by", "factor", "", "first approval record's Created by, else audit.Last modified by, else audit.Created by",
       "Operator username who submitted."),
     C("completed_at", "datetime", "UTC", "Encounter.Encounter date time", "Submission timestamp."),
     C("completed_date", "date", "local", "derived", "Local calendar date of submission."),
@@ -306,7 +306,7 @@ LONG_COLUMNS = [
     C("is_list", "bool01", "", "derived", "1 if the source value was a multi-select list."),
     C("list_index", "int", "", "derived", "0-based position within the multi-select; empty for scalars."),
     C("media_url", "string(url)", "URL", "derived", "Set when the value is a media URL (private S3)."),
-    C("submitted_by", "factor", "", "audit.Last modified by (fallback audit.Created by)",
+    C("submitted_by", "factor", "", "first approval record's Created by, else audit.Last modified by, else audit.Created by",
       "Operator username who submitted."),
     C("completed_at", "datetime", "UTC", "Encounter.Encounter date time", "Submission timestamp."),
 ]
@@ -412,7 +412,9 @@ def build_tables(raw, tz="Asia/Kolkata", include_planned=False, onehot=True,
     subject_rows, subject_by_id = _build_subjects(raw.get("subjects") or [], tzinfo)
 
     # ---- encounters spine -------------------------------------------------
-    enc_rows = _build_encounters(all_encounters, subject_by_id, tzinfo, grace_days, qc)
+    submitters = _approval_submitters(raw.get("approval_statuses") or [])
+    enc_rows = _build_encounters(all_encounters, subject_by_id, tzinfo, grace_days, qc,
+                                 submitters)
 
     live_enc = [r for r in enc_rows if not r["voided"]]
     voided_enc = [r for r in enc_rows if r["voided"]]
@@ -593,16 +595,39 @@ def _cancel_value(encounter):
     return encounter.get("Cancel date time") or encounter.get("Cancel datetime")
 
 
-def _submitter(audit):
+def _approval_submitters(approvals):
+    """``{encounter id: login}`` from each encounter's earliest approval record.
+
+    A form under Avni's approval workflow gets a Pending approval record the
+    moment it is submitted, created by the submitting login. That record is
+    never rewritten, so it names the submitter even after review.
+    """
+    first = {}
+    for rec in approvals:
+        entity = rec.get("Entity ID")
+        who = (rec.get("audit") or {}).get("Created by")
+        when = rec.get("Status date time") or ""
+        if entity and who and (entity not in first or when < first[entity][0]):
+            first[entity] = (when, who)
+    return {entity: who for entity, (when, who) in first.items()}
+
+
+def _submitter(audit, from_approval=None):
     """Who filled this encounter in.
 
     Avni creates the *next* scheduled encounter at the moment the previous one is
     submitted (and the first one when the pump is registered), so "Created by"
     names whoever did that, not whoever filled this form. Submitting the visit
-    is an edit of that record, so "Last modified by" is the submitter; fall back
-    to "Created by" only when it is missing.
+    is an edit of that record, so "Last modified by" is the submitter -- until
+    a reviewer approves or rejects it in the Avni app, which is also an edit and
+    overwrites "Last modified by" with the reviewer. So the creator of the
+    encounter's first approval record wins when there is one (see
+    ``_approval_submitters``); "Last modified by", then "Created by", are the
+    fallbacks for forms outside the approval workflow and for snapshots pulled
+    before approvals were.
     """
-    return audit.get("Last modified by") or audit.get("Created by") or None
+    return (from_approval or audit.get("Last modified by")
+            or audit.get("Created by") or None)
 
 
 def _status(encounter):
@@ -613,7 +638,8 @@ def _status(encounter):
     return "planned"
 
 
-def _build_encounters(encounters, subject_by_id, tzinfo, grace_days, qc):
+def _build_encounters(encounters, subject_by_id, tzinfo, grace_days, qc, submitters=None):
+    submitters = submitters or {}
     rows = []
     for e in encounters:
         etype = e.get("Encounter type")
@@ -657,7 +683,7 @@ def _build_encounters(encounters, subject_by_id, tzinfo, grace_days, qc):
             "cancelled_at": concepts.parse_datetime(_cancel_value(e)),
             "submission_lag_days": lag,
             "is_on_time": on_time,
-            "submitted_by": _submitter(audit),
+            "submitted_by": _submitter(audit, submitters.get(e.get("ID"))),
             "created_by": audit.get("Created by") or None,
             "last_modified_by": audit.get("Last modified by") or None,
             "created_at": concepts.parse_datetime(audit.get("Created at")),

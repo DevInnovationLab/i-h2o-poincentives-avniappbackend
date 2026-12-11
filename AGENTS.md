@@ -27,12 +27,13 @@ It produces analysis *inputs*. It does no analysis.
 | `1-data/12-avni/121-clean/` | Derived CSV tables, report, `media/`. Rewritten each run. |
 | `1-data/12-avni/123-reviews/` | Reviewer decisions from the review UI. Human input; append-only log. |
 | `2-code/20-programs/` | Reusable code: `avni_auth.py`, `envfile.py`, `avni_pipeline/`. **The import root.** |
-| `2-code/21-wrangling/` | Per-source CLI programs, one numbered subfolder per `1-data/` source. Today: `21-12-avni/` (`avni_to_tables.py`, `fetch_media.py`, `sync_box.py`, `review_app.py`), matching `1-data/12-avni/`. |
+| `2-code/21-wrangling/` | Per-source CLI programs, one numbered subfolder per `1-data/` source. Today: `21-12-avni/` (`avni_to_tables.py`, `fetch_media.py`, `sync_box.py`, `review_app.py`, `export_review_logs.py`, `export_to_sheets.py`), matching `1-data/12-avni/`. |
 | `3-output/31-notebooks/` | Exploratory notebooks. Nothing here is an input to anything. |
 | `4-documentation/40-data-sources/` | What Avni is, how the API behaves, how to authenticate. |
 | `4-documentation/41-data-dictionaries/` | Column-level documentation of the output tables. |
 | `4-documentation/42-design/` | Design notes and the historical build spec. |
 | `.context/` | Agent-facing checklists (`check-repo.md`). |
+| `.claude/skills/` | Shared Claude Code skills (e.g. `bluedrop-template`). Code and docs only; never data or tokens. The rest of `.claude/` is gitignored. |
 
 Each top-level numbered folder (`1-data/`, `2-code/`, `3-output/`,
 `4-documentation/`) carries its own `README.md`. Each `1-data/` subfolder

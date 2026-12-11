@@ -108,3 +108,72 @@ dates.
 | `Review date` | India date of the current decision. |
 | `Payment processed?` | `Yes` once marked processed (only possible after approval), else `No`. |
 | `Remarks/Issues` | The reason recorded with the current decision. |
+
+## Review logs exported from Avni approvals
+
+Reviewers also approve and reject surveys directly in the Avni app.
+`python3 Main.py logs [--village V ...]` turns those decisions into the team's
+logs (`avni_pipeline/review_logs.py`). It reads the clean tables plus the
+`approval_statuses` list in a raw snapshot, which `Main.py tables` has saved
+since approvals were added to the pull. It writes
+`121-clean/review_logs/<name>_<as-of YYYYMMDD>.csv`, which is derived data and
+is rebuilt from Avni on each run. The files do not go in `123-reviews/`.
+
+| File | Grain | Notes |
+|---|---|---|
+| `submission_log_*.csv` | one row per pump per cycle | Same cycles as the review app. The first 12 columns follow the team's "Submission Log" tab, minus `pump_ref`, which has no stable source. `review_status` is the current Avni status of the cycle's survey(s): `pending` / `approved` / `rejected`, blank if nothing was submitted, or `no_approval_record`. `review_date` is the India date of the decision. `reviewed_by` is the login that made it. |
+| `followup_log_*.csv` | one row per issue | Columns follow the team's "Follow-up Log" tab. The issue types are: `No submission` (missed cycle, flagged the day after its window closed), `Incorrect submission` (survey currently Rejected), `Payment issue` / `Technical / login issue` / `Grievance` (forms submitted in Avni). The call columns are left blank and `Status` is `Open`. `issue_key` stays the same from one export to the next, so notes can be carried over. |
+| `approval_log_*.csv` | one row per approval action | The full history, oldest first. `actioned_by` is the record's creator: the submitter for `pending`, the reviewer otherwise. |
+
+## Image labels
+
+Every photo in the review app has a radio-button group of labels underneath
+it. Choosing one appends a row to `123-reviews/image_labels.csv`
+(`avni_pipeline/image_labels.py`), and "clear" appends a row with an empty
+label. The log is append-only, and the latest row for a photo is its current label.
+
+| Column | Meaning |
+|---|---|
+| `event_id`, `recorded_at` | Unique id and UTC time of the labelling event. |
+| `media_file` | The photo, `<uuid>.<ext>`. Stable across pulls (it is the S3 key). |
+| `label` | The option's `value`, or empty when a label is cleared. |
+| `note` | Reserved for a free-text note; the page does not collect one yet. |
+| `reviewer` | Name typed in the page header. |
+| `question` | The form question the photo answers. |
+| `encounter_id`, `subject_id`, `subject_name`, `village`, `completed_date`, `submitted_by` | The submission the photo came from, copied in at labelling time. |
+
+The default options are "Clear, shows what was asked", "Blurry, dark or
+cropped", "Wrong photo (not what was asked)", "Reused from an earlier
+submission" and "Shows a problem to follow up". To replace them, put
+`label_options.json` in the reviews folder: a `default` list and optional
+`by_question` lists, each item `{"value": ..., "label": ...}`. A
+`by_question` key applies to every question that contains it, ignoring case.
+Changing the options never rewrites the log. A photo labelled with a value
+that is no longer offered keeps that label, and the page flags it.
+
+## Google Sheets export
+
+The review app's "Export to Google Sheets" button and `python3 Main.py sheets`
+both write one new spreadsheet per export, named with its UTC time, into a
+folder in the signed-in person's My Drive. The default folder is
+`My Drive/POIncentives/Review exports`. Change it with `GOOGLE_DRIVE_FOLDER`,
+the field in the page header, or `--folder`. The spreadsheet has one tab per
+table:
+
+| Tab | Source |
+|---|---|
+| `Submission log <date>`, `Follow-up log <date>`, `Approval log <date>` | the newest set in `review_logs/` (`Main.py logs`) |
+| `Review status (app)` | `review_status.csv` |
+| `Image labels` | the current label per photo, with the option's text in `label_text` |
+
+The export signs in through Google's consent screen in the browser and asks
+only for the `drive.file` scope. That scope lets the app see the files and
+folders it created, and nothing else in the person's Drive. The token is held
+in memory and is never written to disk. Cells are written as plain text, so
+answers that start with `=` don't become formulas. Setup (an OAuth client in
+`.env`) is described in `avni_pipeline/gdrive.py`.
+
+**The export copies real field data out of Box** into the signed-in person's
+Google Drive, including village names, PO logins, free text and photo labels.
+Export only to Drive folders the study is allowed to use, and share the
+spreadsheet the way you would share the Box folder.

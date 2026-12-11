@@ -23,6 +23,14 @@ Sheets. The cycle and period rules are in avni_pipeline/review.py.
           v
     123-reviews/review_log.csv     append-only, one row per decision
     123-reviews/review_status.csv  the review sheet, one row per pump cycle
+    123-reviews/image_labels.csv   append-only, one row per photo label
+
+Every photo carries a radio-button group of labels (avni_pipeline/image_labels.py;
+the options can be changed in 123-reviews/label_options.json). "Export to
+Google Sheets" signs the reviewer in to Google in the browser and writes the
+review sheet, the image labels and the newest Avni review logs (Main.py logs)
+to a new spreadsheet in a My Drive folder (avni_pipeline/gdrive.py; needs
+GOOGLE_OAUTH_CLIENT_ID / _SECRET in .env).
 
 Box is the system of record, so both ends default to Box Drive
 ($AVNI_BOX_ROOT, as for sync_box.py): the tables come from <box>/121-clean and
@@ -59,7 +67,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, os.pardir, os.pardir, "20-programs"))
 
-from avni_pipeline import review, review_page          # noqa: E402
+import urllib.parse                                     # noqa: E402
+
+from avni_pipeline import (gdrive, image_labels, review,  # noqa: E402
+                           review_page, sheet_export)
 
 BOX_ROOT = os.path.expanduser(
     os.environ.get("AVNI_BOX_ROOT", "~/Library/CloudStorage/Box-Box/12-avni"))
@@ -77,6 +88,9 @@ def parse_args(argv=None):
     p.add_argument("--reviews", default=None,
                    help="folder for the review CSVs "
                         f"(default: {os.path.join(BOX_ROOT, REVIEWS_SUBDIR)})")
+    p.add_argument("--logs", default=None,
+                   help="folder with Main.py logs output, for the Google export "
+                        "(default: <dir>/review_logs)")
     p.add_argument("--village", action="append", default=[],
                    help="village to show on open; repeat for several "
                         "(default: every village)")
@@ -91,12 +105,49 @@ def parse_args(argv=None):
 
 
 class App(object):
-    def __init__(self, clean_dir, review_dir, villages, reviewer, cycle_days):
+    def __init__(self, clean_dir, review_dir, villages, reviewer, cycle_days, logs_dir=None):
         self.clean_dir = clean_dir
         self.store = review.ReviewStore(review_dir)
+        self.labels = image_labels.LabelStore(review_dir)
+        self.logs_dir = logs_dir or os.path.join(clean_dir, "review_logs")
         self.villages = villages
         self.reviewer = reviewer
         self.cycle_days = cycle_days
+        self.google_token = None       # in memory only, never written to disk
+        self.pending_logins = {}       # OAuth state -> {verifier, folder}
+
+    # ---- Google Sheets export ------------------------------------------
+    def export_to_google(self, folder):
+        """Export now if signed in. Returns {"url": ...} or {"login_url": ...}."""
+        client_id, secret, default_folder = gdrive.require_config()
+        folder = (folder or "").strip() or default_folder
+        if self.google_token:
+            try:
+                return self._export(folder)
+            except gdrive.GoogleError as err:
+                if "HTTP 401" not in str(err):
+                    raise
+                self.google_token = None        # expired: sign in again
+        url, state, verifier = gdrive.new_login(client_id, self.redirect_uri)
+        self.pending_logins[state] = {"verifier": verifier, "folder": folder}
+        return {"login_url": url}
+
+    def finish_google_login(self, state, code):
+        login = self.pending_logins.pop(state, None)
+        if login is None:
+            raise gdrive.GoogleError("unknown or expired sign-in; start the export again")
+        client_id, secret, _ = gdrive.require_config()
+        self.google_token = gdrive.exchange_code(client_id, secret, self.redirect_uri,
+                                                 code, login["verifier"])
+        return self._export(login["folder"])
+
+    def _export(self, folder):
+        self.store.write_status(self.model())
+        tables, sources = sheet_export.collect_tables(self.logs_dir, self.store.review_dir)
+        stamp = review.utc_now().replace("T", " ").replace("Z", " UTC")
+        result = gdrive.export_tables(self.google_token, folder,
+                                      f"POIncentives review export {stamp}", tables)
+        return {**result, "folder": folder, "sources": sources}
 
     def model(self):
         # Re-read every time: a pipeline run between page loads is picked up
@@ -120,6 +171,12 @@ class App(object):
             "default_villages": self.villages or model["villages"],
             "default_reviewer": self.reviewer,
             "reviews": self.store.current(),
+            "labels": {name: {k: ev[k] for k in ("label", "note", "reviewer", "recorded_at")}
+                       for name, ev in self.labels.current().items()},
+            "label_options": self.labels.options(),
+            "google": {"configured": all(gdrive.config()[:2]),
+                       "folder": gdrive.config()[2],
+                       "signed_in": bool(self.google_token)},
         }
 
     def media_file(self, name):
@@ -128,6 +185,13 @@ class App(object):
             return None
         path = os.path.join(self.clean_dir, "media", name)
         return path if os.path.isfile(path) else None
+
+
+def result_page(title, body_html):
+    return (f"<!doctype html><meta charset='utf-8'><title>{title}</title>"
+            "<body style='font:15px/1.5 -apple-system,Segoe UI,sans-serif;max-width:640px;"
+            f"margin:48px auto;padding:0 16px'><h1 style='font-size:20px'>{title}</h1>"
+            f"{body_html}<p><a href='/'>Back to the review</a></p></body>").encode("utf-8")
 
 
 def make_handler(app, port):
@@ -160,8 +224,11 @@ def make_handler(app, port):
         def do_GET(self):
             if not self._host_ok():
                 return
-            path = self.path.split("?", 1)[0]
-            if path == "/":
+            path, _, query = self.path.partition("?")
+            params = urllib.parse.parse_qs(query)
+            if path == "/" and ("code" in params or "error" in params):
+                self._google_callback(params)
+            elif path == "/":
                 self._send(200, review_page.HTML.encode("utf-8"), "text/html; charset=utf-8")
             elif path == "/api/state":
                 try:
@@ -190,10 +257,29 @@ def make_handler(app, port):
             else:
                 self._json(404, {"error": "not found"})
 
+        def _google_callback(self, params):
+            """Google redirects here after sign-in: finish it and export."""
+            from html import escape
+            if "error" in params:
+                app.pending_logins.pop(params.get("state", [""])[0], None)
+                self._send(200, result_page("Export cancelled", "<p>Google sign-in was "
+                           f"cancelled ({escape(params['error'][0])}).</p>"),
+                           "text/html; charset=utf-8")
+                return
+            try:
+                res = app.finish_google_login(params.get("state", [""])[0],
+                                              params.get("code", [""])[0])
+            except (gdrive.GoogleError, review.ReviewError) as err:
+                self._send(200, result_page("Export failed", f"<p>{escape(str(err))}</p>"),
+                           "text/html; charset=utf-8")
+                return
+            self._send(200, result_page("Exported to Google Sheets", _export_html(res)),
+                       "text/html; charset=utf-8")
+
         def do_POST(self):
             if not self._host_ok():
                 return
-            if self.path != "/api/review":
+            if self.path not in ("/api/review", "/api/label", "/api/google-export"):
                 self._json(404, {"error": "not found"})
                 return
             # A JSON content type forces a CORS preflight, which this server
@@ -204,10 +290,31 @@ def make_handler(app, port):
             try:
                 length = int(self.headers.get("Content-Length") or 0)
                 body = json.loads(self.rfile.read(length) or b"{}")
+            except ValueError as err:
+                self._json(400, {"error": str(err)})
+                return
+            if self.path == "/api/label":
+                try:
+                    row = app.labels.record(body.get("media_file"), body.get("label"),
+                                            body.get("note"), body.get("reviewer"),
+                                            app.model())
+                except review.ReviewError as err:
+                    self._json(400, {"error": str(err)})
+                    return
+                self._json(200, {"label": row and {k: row[k] for k in
+                                                   ("label", "note", "reviewer", "recorded_at")}})
+                return
+            if self.path == "/api/google-export":
+                try:
+                    self._json(200, app.export_to_google(body.get("folder")))
+                except (gdrive.GoogleError, review.ReviewError) as err:
+                    self._json(400, {"error": str(err)})
+                return
+            try:
                 state = app.store.record(body.get("item_id"), body.get("decision"),
                                          body.get("reason"), body.get("reviewer"),
                                          app.model())
-            except (ValueError, review.ReviewError) as err:
+            except review.ReviewError as err:
                 self._json(400, {"error": str(err)})
                 return
             warning = None
@@ -217,6 +324,13 @@ def make_handler(app, port):
             self._json(200, {"review": state, "warning": warning})
 
     return Handler
+
+
+def _export_html(res):
+    from html import escape
+    tabs = "".join(f"<li>{escape(t)}</li>" for t in res["tabs"])
+    return (f"<p><a href='{escape(res['url'])}' target='_blank' rel='noopener'>Open the "
+            f"spreadsheet</a> in <b>{escape(res['folder'])}</b>.</p><p>Tabs:</p><ul>{tabs}</ul>")
 
 
 def main(argv=None):
@@ -236,7 +350,9 @@ def main(argv=None):
     if args.cycle_days < 1:
         sys.exit("ERROR: --cycle-days must be at least 1")
     try:
-        app = App(clean_dir, review_dir, args.village, args.reviewer, args.cycle_days)
+        app = App(clean_dir, review_dir, args.village, args.reviewer, args.cycle_days,
+                  os.path.abspath(os.path.expanduser(args.logs)) if args.logs else None)
+        app.redirect_uri = f"http://127.0.0.1:{args.port}/"
         model = app.model()
     except review.ReviewError as err:
         sys.exit(f"ERROR: {err}")

@@ -62,7 +62,10 @@
 Thumbs.db
 .vscode/
 .idea/
-.claude/
+# .claude/ is local tooling, except the shared project skills (code + docs only;
+# the global *.py / *.md allow-list above still applies inside them).
+.claude/*
+!.claude/skills/
 
 # --- Python ----------------------------------------------------------------
 __pycache__/

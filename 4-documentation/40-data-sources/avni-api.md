@@ -148,7 +148,9 @@ static token, which is why method (b) is preferred for long runs.
 
 ## Environment variables
 
-These seven are the **only** environment variables the code reads. `Main.py`
+These seven are the only **Avni and Box** environment variables the code reads.
+(The Google Sheets export reads three more, `GOOGLE_*`, documented in
+`.env.example`.) `Main.py`
 loads them from a repo-root `.env` (see `.env.example`); a real environment
 variable always wins over the file.
 
@@ -279,6 +281,14 @@ pipeline converts to the run timezone (`--tz`, default `Asia/Kolkata`) before
 taking the date. `Max scheduled date` is the moment Avni treats the visit as
 overdue, and is what `is_on_time` is measured against.
 
+**Approving or rejecting a form rewrites its `Last modified by`.** Reviewers
+approve surveys in the Avni app, and Avni records that as an edit of the
+encounter, so after review `Last modified by` names the *reviewer*. The
+approval-status records (`/api/approvalStatuses`) are not rewritten: a form's
+first record is the Pending one created by the submitting login. The pipeline
+therefore takes the submitter from that record when there is one, and falls
+back to the rule below otherwise (`transform._submitter`).
+
 **Who submitted a visit is `Last modified by`, not `Created by`.** Avni creates
 the *next* scheduled encounter at the moment the previous one is submitted (and
 the first one when the pump is registered), so a scheduled encounter's
@@ -306,6 +316,7 @@ All under `https://app.avniproject.org`. `auth-token` header required on all.
 | GET | `/api/programEncounter/{ID}` | one program encounter | `version` |
 | GET | `/api/groupSubjects` | group membership | `version` |
 | GET | `/api/locations`, `/api/location/{ID}` | address hierarchy | `version` |
+| GET | `/api/approvalStatuses` | approval-workflow records (Pending / Approved / Rejected), one per action; needs the **approve** privilege | `lastModifiedDateTime`, `entityType`, `entityTypeId`, `size` |
 | GET | `/media/signedUrl` | presign one private media URL | `url` (the stored S3 URL) |
 | POST/PUT/PATCH/DELETE | `/api/subject`, `/api/programEnrolment`, `/api/programEncounter`, `/api/encounter` | write (idempotent by External ID) | — |
 

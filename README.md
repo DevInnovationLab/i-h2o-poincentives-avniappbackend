@@ -15,7 +15,8 @@ repository** — see [Where the data lives](#where-the-data-lives).
 Main.py                  entry point: wraps the scripts in 2-code/
 1-data/12-avni/          local landing area for a pull (git-ignored, empty here)
 2-code/20-programs/      avni_auth.py (the API client) + avni_pipeline/ (the library)
-2-code/21-wrangling/     21-12-avni/: avni_to_tables.py, fetch_media.py, sync_box.py, review_app.py
+2-code/21-wrangling/     21-12-avni/: avni_to_tables.py, fetch_media.py, sync_box.py, review_app.py,
+                         export_review_logs.py, export_to_sheets.py
 3-output/31-notebooks/   analysis notebooks
 4-documentation/         data-source reference, data dictionaries, design docs
 ```
