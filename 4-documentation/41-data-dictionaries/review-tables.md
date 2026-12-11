@@ -2,7 +2,7 @@
 
 The two CSV files written by the submission-review UI
 (`2-code/21-wrangling/21-12-avni/review_app.py`, run as `python3 Main.py review`) into Box
-`12-avni/123-reviews/`. The code that emits them is
+`12-avni/120-raw/labelling-app-reviews/`. The code that emits them is
 `2-code/20-programs/avni_pipeline/review.py`; `LOG_COLUMNS` and `STATUS_COLUMNS`
 there are the authoritative column lists.
 
@@ -116,8 +116,8 @@ Reviewers also approve and reject surveys directly in the Avni app.
 logs (`avni_pipeline/review_logs.py`). It reads the clean tables plus the
 `approval_statuses` list in a raw snapshot, which `Main.py tables` has saved
 since approvals were added to the pull. It writes
-`121-clean/review_logs/<name>_<as-of YYYYMMDD>.csv`, which is derived data and
-is rebuilt from Avni on each run. The files do not go in `123-reviews/`.
+`123-clean/labelling-app-review_logs/<name>_<as-of YYYYMMDD>.csv`, which is derived data and
+is rebuilt from Avni on each run. The files do not go in the reviews folder.
 
 | File | Grain | Notes |
 |---|---|---|
@@ -128,7 +128,7 @@ is rebuilt from Avni on each run. The files do not go in `123-reviews/`.
 ## Image labels
 
 Every photo in the review app has a radio-button group of labels underneath
-it. Choosing one appends a row to `123-reviews/image_labels.csv`
+it. Choosing one appends a row to `120-raw/labelling-app-reviews/image_labels.csv`
 (`avni_pipeline/image_labels.py`), and "clear" appends a row with an empty
 label. The log is append-only, and the latest row for a photo is its current label.
 
@@ -162,7 +162,7 @@ table:
 
 | Tab | Source |
 |---|---|
-| `Submission log <date>`, `Follow-up log <date>`, `Approval log <date>` | the newest set in `review_logs/` (`Main.py logs`) |
+| `Submission log <date>`, `Follow-up log <date>`, `Approval log <date>` | the newest set in `labelling-app-review_logs/` (`Main.py logs`) |
 | `Review status (app)` | `review_status.csv` |
 | `Image labels` | the current label per photo, with the option's text in `label_text` |
 

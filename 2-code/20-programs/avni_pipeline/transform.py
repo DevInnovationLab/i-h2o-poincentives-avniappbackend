@@ -1320,7 +1320,7 @@ def _quality(ts, qc, raw):
     if quality["unmapped_encounter_types"]:
         quality["warnings"].append(
             f"{len(quality['unmapped_encounter_types'])} encounter type(s) feed no fact "
-            "table (they are still in encounters.csv).")
+            "table (they are still in labelling-app-encounters.csv).")
     return quality
 
 

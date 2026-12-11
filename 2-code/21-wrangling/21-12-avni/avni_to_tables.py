@@ -7,9 +7,11 @@ interactive HTML report.
 
     API  --pull.py-->  raw records  --transform.py-->  tables
                                                         |--> emit_csv.py  -> *.csv
-                                                        `--> report.py    -> report.html
+                                                        `--> report.py    -> labelling-app-report.html
 
-Everything lands in --out, which defaults to 1-data/12-avni/121-clean.
+The tables and report land in --out, which defaults to 1-data/12-avni/123-clean;
+photos (--fetch-media) go to --media, default the 120-raw/media next to --out
+(avni_pipeline/layout.py).
 
 Three input sources, same downstream code for all of them:
 
@@ -21,7 +23,7 @@ Three input sources, same downstream code for all of them:
 
 USAGE
 -----
-Run it from anywhere: --out defaults to the repo's 1-data/12-avni/121-clean and
+Run it from anywhere: --out defaults to the repo's 1-data/12-avni/123-clean and
 is resolved from this file's location, not from the working directory.
 
     # live pull -> CSVs + report
@@ -30,18 +32,18 @@ is resolved from this file's location, not from the working directory.
     python3 2-code/21-wrangling/21-12-avni/avni_to_tables.py --subject-type Pump
 
     # snapshot a pull, then rebuild tables from it without hitting the API again
-    python3 2-code/21-wrangling/21-12-avni/avni_to_tables.py --save-raw 1-data/12-avni/120-raw/_raw.json
-    python3 2-code/21-wrangling/21-12-avni/avni_to_tables.py --source raw --input 1-data/12-avni/120-raw/_raw.json
+    python3 2-code/21-wrangling/21-12-avni/avni_to_tables.py --save-raw 1-data/12-avni/120-raw/labelling-app-pull_<UTC>.json
+    python3 2-code/21-wrangling/21-12-avni/avni_to_tables.py --source raw --input 1-data/12-avni/120-raw/labelling-app-pull_<UTC>.json
 
     # just rebuild the HTML from CSVs that already exist
-    python3 2-code/21-wrangling/21-12-avni/avni_to_tables.py --source csv --input 1-data/12-avni/121-clean
+    python3 2-code/21-wrangling/21-12-avni/avni_to_tables.py --source csv --input 1-data/12-avni/123-clean
 
-    # any of the above, plus localise the field photos into <out>/media/
+    # any of the above, plus localise the field photos into 120-raw/media/
     python3 2-code/21-wrangling/21-12-avni/avni_to_tables.py --fetch-media
 
 Options worth knowing: --include-planned (keep scheduled-only encounters in the
 fact tables), --no-onehot (pipe-delimited multi-selects only), --big-table
-(also write encounters_wide.csv), --tz (local timezone for calendar features),
+(also write labelling-app-encounters_wide.csv), --tz (local timezone for calendar features),
 --grace-days (on-time window), --chlorine-band LOW,HIGH (adds chlorine_in_target),
 --state (keep only subjects in one state, e.g. Odisha -- works with any
 --source, so `--source csv --state Odisha --out <elsewhere>` re-renders a
@@ -61,22 +63,15 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, os.pardir, os.pardir, "20-programs"))
 
-from avni_pipeline import emit_csv, media, report, transform  # noqa: E402
+from avni_pipeline import emit_csv, layout, media, report, transform  # noqa: E402
 
-# --out used to default to the literal "data", which resolved against whatever
-# directory the caller happened to be standing in and scattered stray data/
-# folders. Anchor it to the repo instead: 21-wrangling/21-12-avni/ -> up three
-# -> repo root.
-DEFAULT_OUT = os.path.normpath(
-    os.path.join(HERE, os.pardir, os.pardir, os.pardir, "1-data", "12-avni", "121-clean"))
+# --out is anchored to the repo (layout.local_root()), never to the working
+# directory, so a run from anywhere writes into the local mirror.
+DEFAULT_OUT = layout.path(layout.local_root(), layout.CLEAN)
 
-# --source raw with no --input used to look for _raw.json inside --out, because
-# before the move the snapshot and the tables shared one "data/" folder. They no
-# longer do: a snapshot is append-only evidence in 120-raw, the tables are
-# derived and overwritten in 121-clean. Point the fallback at the snapshot.
-DEFAULT_RAW = os.path.normpath(
-    os.path.join(HERE, os.pardir, os.pardir, os.pardir,
-                 "1-data", "12-avni", "120-raw", "_raw.json"))
+# --source raw with no --input replays the newest of our labelling-app-pull_<UTC>.json
+# snapshots in the local 120-raw (never the R pipeline's avni_raw.json).
+DEFAULT_RAW_DIR = layout.path(layout.local_root(), layout.RAW)
 
 
 def parse_args(argv=None):
@@ -110,18 +105,19 @@ def parse_args(argv=None):
     p.add_argument("--no-onehot", dest="onehot", action="store_false",
                    help="skip multi-select indicator columns (keep the *_raw columns)")
     p.add_argument("--big-table", action="store_true",
-                   help="also write encounters_wide.csv (one row per encounter, all concepts)")
+                   help="also write labelling-app-encounters_wide.csv (one row per encounter, all concepts)")
     p.add_argument("--report", default=None,
-                   help="HTML report path (default: <out>/report.html)")
+                   help="HTML report path (default: <out>/labelling-app-report.html)")
     p.add_argument("--no-report", dest="want_report", action="store_false",
                    help="skip the HTML report")
     p.add_argument("--fetch-media", action="store_true",
-                   help="download the field photos into <out>/media and point the "
+                   help="download the field photos into --media and point the "
                         "report at them (same as running fetch_media.py after)")
     p.add_argument("--media-workers", type=int, default=media.DEFAULT_WORKERS,
                    help="parallel media downloads (--fetch-media only)")
-    p.add_argument("--media-subdir", default="media",
-                   help="subdirectory for the downloaded files (--fetch-media only)")
+    p.add_argument("--media", default=None,
+                   help="folder for the downloaded files (--fetch-media only; "
+                        "default: the 120-raw/media next to --out)")
     p.add_argument("--quiet", action="store_true", help="less chatter")
     return p.parse_args(argv)
 
@@ -130,7 +126,9 @@ def load_raw_dataset(args, log):
     """Return the raw dataset for the chosen source (or None for --source csv)."""
     if args.source == "raw":
         from avni_pipeline import pull
-        path = args.input or DEFAULT_RAW
+        path = args.input or layout.newest_pull(DEFAULT_RAW_DIR)
+        if not path:
+            sys.exit(f"ERROR: no labelling-app-pull_*.json in {DEFAULT_RAW_DIR}; pass --input.")
         log(f"Replaying raw snapshot {path}")
         return pull.load_raw(path)
     # ---- live API ----
@@ -172,7 +170,8 @@ def fetch_media_step(args, out_dir, report_path, log):
     from avni_pipeline import pull                   # imports avni_auth
     from avni_auth import AvniError
 
-    media_dir = os.path.join(out_dir, args.media_subdir)
+    media_dir = (os.path.expanduser(args.media) if args.media
+                 else layout.media_next_to(out_dir))
     try:
         client = pull.make_client()
         client.token()          # surface a bad/absent token once here, rather
@@ -184,15 +183,15 @@ def fetch_media_step(args, out_dir, report_path, log):
         log(f"  ! the tables and report in {out_dir}/ are written and intact "
             "(the report keeps its S3 links).")
         log(f"  ! retry the photos alone with: "
-            f"python3 2-code/21-wrangling/21-12-avni/fetch_media.py --dir {out_dir}")
+            f"python3 Main.py media --dir {out_dir} --media {media_dir}")
         return 1
 
     log(f"  {result.summary()}")
     log(f"  manifest -> {media.write_manifest(result, media_dir)}")
-    replaced = media.rewrite_report(report_path, result.local_by_url)
+    replaced = media.rewrite_report(report_path, result.local_by_url, media_dir)
     if replaced:
         log(f"  rewrote {replaced} URL(s) in {report_path} "
-            f"-> {args.media_subdir}/")
+            f"-> {media_dir}/")
 
     if result.failed:
         from collections import Counter
@@ -202,7 +201,7 @@ def fetch_media_step(args, out_dir, report_path, log):
         if media.MISSING_FROM_BUCKET in result.failed.values():
             log("  ! 'missing from bucket' is a finding about the data, not a bug: "
                 "the observation references a photo that is not in S3. "
-                f"They are listed in {args.media_subdir}/{media.MANIFEST_NAME}.")
+                f"They are listed in {os.path.join(media_dir, media.MANIFEST_NAME)}.")
         return 1
     return 0
 
@@ -246,7 +245,7 @@ def main(argv=None):
             if count or not name.endswith("_voided"):
                 log(f"    {count:>6}  {name}")
 
-    report_path = args.report or os.path.join(out_dir, "report.html")
+    report_path = args.report or os.path.join(out_dir, layout.REPORT)
     if args.want_report:
         report.write_report(tables, report_path)
         log(f"\nInteractive report -> {report_path}")

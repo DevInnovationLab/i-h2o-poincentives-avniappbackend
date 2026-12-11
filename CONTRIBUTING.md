@@ -38,7 +38,7 @@ the code reads; keep the two in sync when you add or remove one.
 environment variable always wins over the file, so a one-off token works:
 
 ```bash
-AVNI_AUTH_TOKEN="$(pbpaste)" python3 Main.py tables --out 1-data/12-avni/121-clean/
+AVNI_AUTH_TOKEN="$(pbpaste)" python3 Main.py tables
 ```
 
 ## Running
@@ -50,14 +50,16 @@ README's quick start shows this form) -- but then you are responsible for
 exporting the environment yourself.
 
 ```bash
-# pull -> tidy CSV tables + the HTML report
-python3 Main.py tables --out 1-data/12-avni/121-clean/ --subject-type Pump
+# pull -> tidy CSV tables + the HTML report (into 1-data/12-avni/123-clean/)
+python3 Main.py tables --subject-type Pump --save-raw 1-data/12-avni/120-raw/labelling-app-pull_<UTC>.json
 
-# localise the field photos so the report renders without credentials
-python3 Main.py media --dir 1-data/12-avni/121-clean/
+# localise the field photos (into 1-data/12-avni/120-raw/media/) so the report
+# renders without credentials
+python3 Main.py media
 
-# publish the output directory, and archive the snapshot it came from, to Box
-python3 Main.py box --dir 1-data/12-avni/121-clean/ --raw <snapshot>.json
+# publish the tables, new photos and the snapshot they came from to Box
+python3 Main.py box --dry-run
+python3 Main.py box
 ```
 
 Arguments after the sub-command are passed straight through, so
@@ -74,6 +76,12 @@ gitignored. That is deliberate: see `AGENTS.md > Data privacy`.
   `docs-avni-auth-notes`.
 - One concern per branch. A branch that renames things *and* changes behaviour
   is a branch nobody can review.
+
+## Changelog
+
+A change to paths, file names, tables, columns or CLI options gets an entry in
+`CHANGELOG.md` in the same commit, saying what downstream users (the R
+pipeline, the review team) have to do about it.
 
 ## Commit messages
 

@@ -22,7 +22,7 @@ spec in particular describes decisions, not the present state — see
 
 - **Real values used as examples.** A data dictionary explains what a column
   contains; it does not need a live village name to do it. The generated
-  `data_dictionary.csv` does carry live values in its `example` column, which
+  `labelling-app-data_dictionary.csv` does carry live values in its `example` column, which
   is precisely why that file stays in `1-data/` and is gitignored.
 - Credentials, tokens, or anything copied out of a `.env`.
 - Screenshots of the report. They are pictures of the dataset.

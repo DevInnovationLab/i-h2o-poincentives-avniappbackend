@@ -37,7 +37,7 @@ USAGE
 
     client = AvniClient()                       # env: AVNI_AUTH_TOKEN or AVNI_USERNAME/PASSWORD
     raw = pull.pull_all(client, subject_type="Pump")
-    pull.save_raw(raw, "1-data/12-avni/120-raw/_raw.json")   # replayable snapshot
+    pull.save_raw(raw, "1-data/12-avni/120-raw/labelling-app-pull_<UTC>.json")   # replayable snapshot
 """
 
 import datetime

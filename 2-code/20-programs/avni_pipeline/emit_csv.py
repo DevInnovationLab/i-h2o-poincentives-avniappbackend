@@ -4,10 +4,12 @@ emit_csv.py
 -----------
 Writes (and reads back) the CSV deliverable: the analysis tables, the data
 dictionary that documents every column of every table, a run manifest and a
-data-quality report.
+data-quality report. Every file name starts with ``labelling-app-``
+(``layout.PREFIX``, via ``layout.table_file()``): the folder is shared with
+another pipeline. The table ids in ANALYSIS_TABLES carry no prefix.
 
 ENCODING RULES (the contract downstream code relies on; documented once here
-and again in data_dictionary.csv):
+and again in labelling-app-data_dictionary.csv):
   * booleans  -> 1 / 0            (models want numerics; dtype is 'bool01')
   * missing   -> empty cell       (never a sentinel like -1 or 0)
   * datetimes -> ISO 8601 UTC with a trailing Z
@@ -18,15 +20,15 @@ and again in data_dictionary.csv):
   * column order and row order are stable, so re-runs diff cleanly
 
 ``read_tables()`` is the inverse: it rebuilds typed rows from the CSVs using the
-dtypes in data_dictionary.csv, which is what lets report.py be built *from the
+dtypes in labelling-app-data_dictionary.csv, which is what lets report.py be built *from the
 CSV tables* rather than from in-memory state.
 
 USAGE
 -----
     from avni_pipeline import emit_csv
 
-    paths  = emit_csv.write_all(tables, "1-data/12-avni/121-clean")
-    tables = emit_csv.read_tables("1-data/12-avni/121-clean")   # round-trip, typed
+    paths  = emit_csv.write_all(tables, "1-data/12-avni/123-clean")
+    tables = emit_csv.read_tables("1-data/12-avni/123-clean")   # round-trip, typed
 """
 
 import csv
@@ -34,13 +36,13 @@ import datetime
 import json
 import os
 
-from . import concepts, transform
+from . import concepts, layout, transform
 
 ANALYSIS_TABLES = ["subjects", "operators", "pump_schedule", "encounters",
                    transform.SURVEY, transform.GRIEVANCE, transform.PAYMENT,
                    transform.PAYMENT_ISSUE, "observations_long"]
 VOIDED_TABLES = ["subjects_voided", "encounters_voided"]
-VOIDED_DIR = "_voided"
+VOIDED_DIR = layout.VOIDED_DIR
 DICTIONARY_COLUMNS = ["table", "column", "dtype", "unit", "source_concept",
                       "description", "example"]
 
@@ -83,7 +85,11 @@ def write_table(table, path):
 # --------------------------------------------------------------------------- #
 
 def write_all(tables, out_dir, big_table=False):
-    """Write every table + data_dictionary.csv + _manifest.json + _quality_report.md.
+    """Write every table + the data dictionary, manifest and quality report.
+
+    File names come from layout: ``labelling-app-<table>.csv``,
+    ``labelling-app-data_dictionary.csv``, ``labelling-app-manifest.json``,
+    ``labelling-app-quality_report.md``, voided tables in ``labelling-app-voided/``.
 
     Returns the list of paths written (relative to ``out_dir``).
     """
@@ -92,19 +98,19 @@ def write_all(tables, out_dir, big_table=False):
 
     for name in ANALYSIS_TABLES:
         if name in tables:
-            written.append(write_table(tables[name], os.path.join(out_dir, f"{name}.csv")))
+            written.append(write_table(tables[name], os.path.join(out_dir, layout.table_file(name))))
     for name in VOIDED_TABLES:
         if name in tables and tables[name].rows:
             written.append(write_table(tables[name],
-                                       os.path.join(out_dir, VOIDED_DIR, f"{name}.csv")))
+                                       os.path.join(out_dir, VOIDED_DIR, layout.table_file(name))))
 
     if big_table:
         written.append(write_table(build_big_table(tables),
-                                   os.path.join(out_dir, "encounters_wide.csv")))
+                                   os.path.join(out_dir, layout.table_file("encounters_wide"))))
 
-    written.append(write_dictionary(tables, os.path.join(out_dir, "data_dictionary.csv")))
+    written.append(write_dictionary(tables, os.path.join(out_dir, layout.DICTIONARY)))
     written.append(write_manifest(tables, out_dir, written))
-    written.append(write_quality_report(tables, os.path.join(out_dir, "_quality_report.md")))
+    written.append(write_quality_report(tables, os.path.join(out_dir, layout.QUALITY_REPORT)))
     return written
 
 
@@ -121,7 +127,7 @@ def write_dictionary(tables, path):
 
 def write_manifest(tables, out_dir, written):
     """Run metadata: where the data came from, options used, counts, QC summary."""
-    path = os.path.join(out_dir, "_manifest.json")
+    path = os.path.join(out_dir, layout.MANIFEST)
     manifest = {
         "generated_at": datetime.datetime.now(datetime.timezone.utc)
                         .isoformat(timespec="seconds").replace("+00:00", "Z"),
@@ -177,7 +183,7 @@ def write_quality_report(tables, path):
             f"{q.get('planned_or_cancelled_excluded_from_facts')}"]
 
     unmapped = q.get("unmapped_concepts") or {}
-    out += ["", "## Unmapped concepts (still in observations_long.csv)", ""]
+    out += ["", "## Unmapped concepts (still in labelling-app-observations_long.csv)", ""]
     out += ([f"- `{name}` ({count} obs)" for name, count in unmapped.items()]
             if unmapped else ["- none: every concept has a column."])
 
@@ -190,7 +196,7 @@ def write_quality_report(tables, path):
 
     unmapped_types = q.get("unmapped_encounter_types") or {}
     voided_types = q.get("voided_unmapped_encounter_types") or {}
-    out += ["", "## Encounter types with no fact table (still in encounters.csv)", ""]
+    out += ["", "## Encounter types with no fact table (still in labelling-app-encounters.csv)", ""]
     out += ([f"- `{name}` ({count} live encounters)" for name, count in unmapped_types.items()]
             if unmapped_types else ["- none: every live encounter type feeds a fact table."])
     out += [f"- `{name}` ({count} voided encounters only; ignored)"
@@ -268,11 +274,11 @@ def _parse_cell(text, dtype):
 def read_tables(out_dir):
     """Rebuild a TableSet from a directory written by write_all().
 
-    Types come from data_dictionary.csv; meta/quality come from _manifest.json.
+    Types come from labelling-app-data_dictionary.csv; meta/quality come from labelling-app-manifest.json.
     Columns with no dictionary entry are left as strings.
     """
     dictionary, dtypes = [], {}
-    dict_path = os.path.join(out_dir, "data_dictionary.csv")
+    dict_path = os.path.join(out_dir, layout.DICTIONARY)
     if os.path.exists(dict_path):
         with open(dict_path, encoding="utf-8", newline="") as fh:
             for entry in csv.DictReader(fh):
@@ -280,7 +286,7 @@ def read_tables(out_dir):
                 dtypes[(entry["table"], entry["column"])] = entry["dtype"]
 
     manifest = {}
-    manifest_path = os.path.join(out_dir, "_manifest.json")
+    manifest_path = os.path.join(out_dir, layout.MANIFEST)
     if os.path.exists(manifest_path):
         with open(manifest_path, encoding="utf-8") as fh:
             manifest = json.load(fh)
@@ -291,9 +297,9 @@ def read_tables(out_dir):
     tables.meta.setdefault("generated_at", manifest.get("generated_at"))
 
     for name in ANALYSIS_TABLES + VOIDED_TABLES:
-        path = os.path.join(out_dir, f"{name}.csv")
+        path = os.path.join(out_dir, layout.table_file(name))
         if name in VOIDED_TABLES:
-            path = os.path.join(out_dir, VOIDED_DIR, f"{name}.csv")
+            path = os.path.join(out_dir, VOIDED_DIR, layout.table_file(name))
         if not os.path.exists(path):
             continue
         with open(path, encoding="utf-8", newline="") as fh:

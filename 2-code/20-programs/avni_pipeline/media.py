@@ -2,7 +2,7 @@
 """
 media.py
 --------
-Fetch the field photos that the tables only *reference*, so an output directory
+Fetch the field photos that the tables only *reference*, so the 12-avni folder
 is self-contained and the HTML report renders without credentials.
 
 WHY THIS EXISTS
@@ -25,10 +25,14 @@ stored. What gets stored is the downloaded BYTES.
 WHAT IT DOES
 ------------
   1. scan the CSV tables for media URLs,
-  2. resolve each one to a presigned URL and download it into ``<out>/media/``,
-  3. rewrite ``report.html`` so its embedded data points at ``media/<file>``,
-  4. write ``media/_media_manifest.csv`` mapping every original URL to its local
-     file, with size + sha256.
+  2. resolve each one to a presigned URL and download it into the media folder
+     (``12-avni/120-raw/media/``, beside the snapshots, not next to the
+     tables; see layout.py),
+  3. rewrite ``labelling-app-report.html`` so its embedded data points at the local copies,
+     by a path relative to the report (``../120-raw/media/<file>`` from
+     ``123-clean/``),
+  4. write ``_media_manifest.csv`` in the media folder mapping every original
+     URL to its local file (``media/<file>``), with size + sha256.
 
 The CSVs keep the canonical S3 URLs: they are the stable identifiers, and the
 manifest is the join back to the local copies. Only the report is rewritten,
@@ -42,11 +46,12 @@ USAGE
     from avni_auth import AvniClient
     from avni_pipeline import media
 
-    CLEAN  = "1-data/12-avni/121-clean"
+    CLEAN  = "1-data/12-avni/123-clean"
+    MEDIA  = "1-data/12-avni/120-raw/media"
     client = AvniClient()
     urls   = media.collect_urls(CLEAN)
-    result = media.download_all(client, urls, CLEAN + "/media", progress=print)
-    media.rewrite_report(CLEAN + "/report.html", result.local_by_url)
+    result = media.download_all(client, urls, MEDIA, progress=print)
+    media.rewrite_report(CLEAN + "/labelling-app-report.html", result.local_by_url, MEDIA)
 
 Entry point: ../../21-wrangling/21-12-avni/fetch_media.py
 """
@@ -76,7 +81,7 @@ class MediaResult(object):
     """Outcome of a download pass (counts + the url -> local path mapping)."""
 
     def __init__(self):
-        self.local_by_url = {}      # original url -> path relative to the out dir
+        self.local_by_url = {}      # original url -> "media/<file>" (manifest form)
         self.downloaded = 0
         self.skipped = 0            # already present on disk
         self.failed = {}            # url -> error string
@@ -258,16 +263,35 @@ def write_manifest(result, media_dir):
     return path
 
 
-def rewrite_report(report_path, local_by_url):
+def report_links(report_path, local_by_url, media_dir):
+    """``{url: link}`` with each link relative to the report's folder.
+
+    The report and the photos live in different folders (``123-clean/`` and
+    ``120-raw/media/``), so the manifest's ``media/<file>`` is not a link that
+    works from the report. Forward slashes, because a browser reads them.
+    """
+    report_dir = os.path.dirname(os.path.abspath(report_path))
+    rel_media = os.path.relpath(os.path.abspath(media_dir), report_dir)
+    rel_media = rel_media.replace(os.sep, "/")
+    return {url: f"{rel_media}/{os.path.basename(local)}"
+            for url, local in local_by_url.items()}
+
+
+def rewrite_report(report_path, local_by_url, media_dir=None):
     """Point the report's embedded data at the local copies.
 
     A plain string replacement over the whole file: the URLs are opaque absolute
     strings inside the JSON blob, so this touches nothing else. URLs that failed
     to download keep their S3 value (a broken image beats a dangling relative
     link that hides the failure).
+
+    With ``media_dir`` the links are made relative to the report
+    (``report_links``); without it the ``local_by_url`` values are used as-is.
     """
     if not os.path.exists(report_path) or not local_by_url:
         return 0
+    if media_dir:
+        local_by_url = report_links(report_path, local_by_url, media_dir)
     with open(report_path, encoding="utf-8") as fh:
         html = fh.read()
     replaced = 0

@@ -34,12 +34,21 @@ rows — and filtering them is an analysis decision, not a pipeline one.
 ## Layout
 
 ```
-120-raw/     append-only snapshots of what the API returned
-121-clean/   the derived tables, the report and the localised photos
-123-reviews/ reviewer decisions on submissions (human input, append-only)
+120-raw/          append-only snapshots of what the API returned (labelling-app-pull_<UTC>.json)
+  media/          the localised field photos (add-only)
+  labelling-app-reviews/  review decisions and photo labels (human input, append-only)
+123-clean/        the derived tables, the report and the review logs
+122-tidy/         produced by a colleague's R pipeline, not by this repo
+124-constructed/  produced by a colleague's R pipeline, not by this repo
+archive/          retired folders (old 121-clean, 122-fixtures, 123-reviews)
 ```
 
-Each has its own sidecar `.md`.
+Each has its own sidecar `.md`. Folder names are defined once, in
+`2-code/20-programs/avni_pipeline/layout.py`.
+
+The Box folder is shared with that R pipeline, which also writes
+`120-raw/avni_raw.json` and `*.rds` files in `123-clean/`. This repo never
+reads, writes or deletes those, and adds no new top-level folders here.
 
 ## Where to read more
 

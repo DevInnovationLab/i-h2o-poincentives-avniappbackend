@@ -14,36 +14,27 @@ reads only local files and never talks to Avni or Box.
 USAGE
 -----
     # 1. pull (tables + raw snapshot with approvals), into the local mirror
-    python3 Main.py tables --out 1-data/12-avni/121-clean/ \\
-        --save-raw 1-data/12-avni/120-raw/pull_<UTC>.json
+    python3 Main.py tables --save-raw 1-data/12-avni/120-raw/labelling-app-pull_<UTC>.json
 
-    # 2. export the logs (defaults: local 121-clean/, newest pull in 120-raw/)
+    # 2. export the logs (defaults: local 123-clean/, newest labelling-app-pull_*.json in the
+    #    120-raw/ next to it -- never the R pipeline's avni_raw.json)
     python3 Main.py logs
     python3 Main.py logs --village "Village A" --village "Village B"
 
-Writes ``<dir>/review_logs/{submission,followup,approval}_log_<as-of>.csv``
-unless ``--out`` says otherwise.
+Writes ``<dir>/labelling-app-review_logs/{submission,followup,approval}_log_<as-of>.csv``
+(``123-clean/labelling-app-review_logs/``) unless ``--out`` says otherwise.
 """
 
 import argparse
-import glob
 import os
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, os.pardir, os.pardir, "20-programs"))
 
-from avni_pipeline import pull, review_logs          # noqa: E402
+from avni_pipeline import layout, pull, review_logs  # noqa: E402
 
-REPO_ROOT = os.path.abspath(os.path.join(HERE, os.pardir, os.pardir, os.pardir))
-DEFAULT_DIR = os.path.join(REPO_ROOT, "1-data", "12-avni", "121-clean")
-DEFAULT_RAW_DIR = os.path.join(REPO_ROOT, "1-data", "12-avni", "120-raw")
-
-
-def newest_raw(raw_dir):
-    """The newest ``pull_*.json`` directly in ``raw_dir`` (not archive/)."""
-    pulls = sorted(glob.glob(os.path.join(raw_dir, "pull_*.json")))
-    return pulls[-1] if pulls else None
+DEFAULT_DIR = layout.path(layout.local_root(), layout.CLEAN)
 
 
 def parse_args(argv=None):
@@ -53,18 +44,19 @@ def parse_args(argv=None):
     p.add_argument("--dir", default=DEFAULT_DIR, help="clean tables directory")
     p.add_argument("--raw", default=None,
                    help="raw snapshot with approval_statuses "
-                        f"(default: newest pull_*.json in {DEFAULT_RAW_DIR})")
+                        "(default: newest labelling-app-pull_*.json in the 120-raw next to --dir)")
     p.add_argument("--village", action="append", default=None,
                    help="keep only pumps in this village (repeatable; default: all pumps)")
-    p.add_argument("--out", default=None, help="output directory (default: <dir>/review_logs)")
+    p.add_argument("--out", default=None, help="output directory (default: <dir>/labelling-app-review_logs)")
     return p.parse_args(argv)
 
 
 def main(argv=None):
     args = parse_args(argv)
-    raw_path = args.raw or newest_raw(DEFAULT_RAW_DIR)
+    raw_dir = layout.raw_next_to(args.dir)
+    raw_path = args.raw or layout.newest_pull(raw_dir)
     if not raw_path:
-        sys.exit(f"No raw snapshot found in {DEFAULT_RAW_DIR}; pass --raw.")
+        sys.exit(f"No labelling-app-pull_*.json found in {raw_dir}; pass --raw.")
     raw = pull.load_raw(raw_path)
     if "approval_statuses" not in raw:
         sys.exit(f"{raw_path} predates approval pulls (no approval_statuses). "
@@ -82,7 +74,7 @@ def main(argv=None):
               f"are as of {as_of}. Rebuild the tables from this snapshot "
               f"(Main.py tables --source raw --input {raw_path}).")
 
-    out = args.out or os.path.join(args.dir, "review_logs")
+    out = args.out or os.path.join(args.dir, layout.LOGS_DIR)
     paths = review_logs.write_logs(out, as_of, subs, follows, approvals)
     print(f"Approvals from {raw_path}; tables as of {as_of}")
     for path, n in zip(paths, (len(subs), len(follows), len(approvals))):

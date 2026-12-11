@@ -8,7 +8,7 @@ Labels that reviewers give to individual field photos in the review app.
         |
         |  LabelStore.record()
         v
-    123-reviews/image_labels.csv     append-only, one row per labelling event
+    120-raw/labelling-app-reviews/image_labels.csv     append-only, one row per labelling event
 
 A photo is identified by its media file name (``<uuid>.jpg``), which comes from
 its S3 key and so is stable across pulls. Each row also carries the
