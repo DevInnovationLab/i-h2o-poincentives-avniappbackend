@@ -1,6 +1,6 @@
 # Data dictionary — Avni output tables
 
-The eight analysis tables written by
+The nine analysis tables written by
 `2-code/21-wrangling/21-12-avni/avni_to_tables.py` into an output directory (and published
 to Box `12-avni/121-clean/`). This file is the hand-written, PII-free schema
 reference: it is derived from the column declarations in
@@ -29,6 +29,7 @@ emits the columns.
 - [`fact_self_report_survey`](#fact_self_report_survey)
 - [`fact_grievance`](#fact_grievance)
 - [`fact_payment_rate`](#fact_payment_rate)
+- [`fact_payment_issue`](#fact_payment_issue)
 - [`operators`](#operators)
 - [`pump_schedule`](#pump_schedule)
 - [Sidecar files](#sidecar-files)
@@ -67,7 +68,7 @@ Every table obeys the same rules. They are implemented once, in
 ## How the tables fit together
 
 A star schema. `subjects` and `operators` are dimensions, `encounters` is the
-spine, the three `fact_*` tables are one per encounter type, and
+spine, the four `fact_*` tables are one per encounter type, and
 `observations_long` is the schema-agnostic backbone everything else is derived
 from. `pump_schedule` is a per-pump rollup of the survey encounters in
 `encounters` (planned ones included), keyed by `subject_id`.
@@ -84,21 +85,28 @@ encounters (1 row / encounter, every type)
    +-- fact_self_report_survey   (1 row / survey)
    +-- fact_grievance            (1 row / grievance)  --grievance_target_encounter_id--> a survey
    +-- fact_payment_rate         (1 row / rate change)
+   +-- fact_payment_issue        (1 row / payment issue) --grievance_target_encounter_id--> a survey
    +-- observations_long         (1 row / answered value)
 ```
 
 Join keys: everything hangs off `subject_id`; facts also carry `encounter_id`,
 which is their primary key and a foreign key to `encounters`. `fact_grievance`
-additionally carries `grievance_target_encounter_id`, a foreign key to the
-survey the grievance is about (`grievance_target_found` says whether that survey
-is present in this export).
+and `fact_payment_issue` additionally carry `grievance_target_encounter_id`, a
+foreign key to the survey the form is about (`grievance_target_found` says
+whether that survey is present in this export). Both forms ask the same
+survey-picker question, so it is the same column in both.
+
+Encounter types with no fact table are listed in `_quality_report.md`; an
+unmapped type seen only on voided encounters (a test form voided in Admin) is
+listed there as ignored and raises no warning, because voided records never
+reach a fact table.
 
 ---
 
 ## Shared fact keys
 
-`fact_self_report_survey`, `fact_grievance` and `fact_payment_rate` all begin
-with the same nine columns, denormalised so each fact table is usable on its own
+`fact_self_report_survey`, `fact_grievance`, `fact_payment_rate` and
+`fact_payment_issue` all begin with the same nine columns, denormalised so each fact table is usable on its own
 without a join.
 
 | Column | dtype | Source | Meaning |
@@ -224,17 +232,38 @@ table). The two survey forms, v1 and v2, are unified into one schema:
 `form_version` records which form a row came from, and questions that were
 reworded between versions are coalesced into a single column.
 
+**The live form changed its questions without changing its name.** Every
+survey in the data so far is the `Self-report Survey` encounter type
+(`form_version = v1`), but it comes in two question layouts:
+
+- an **older layout** that asks the pump on/off times, the last refill date,
+  the damaged-parts count, "How many tablets are you adding?" and a photo of
+  the old tablets on paper;
+- a **newer layout** that instead asks Yes/No gates ("Will you be able to run
+  the pump today?", "Will you be able to fill the chlorine device with new
+  chlorine tablets today?", "Are any parts of the ILC device damaged or
+  leaking?"), then either "Number of tablets added" with a photo of the new
+  tablets, or the reasons for not refilling, plus a photo of the cartridge.
+
+Both layouts ask the chlorine colour match and the chlorine-test photo. A
+column belonging to the other layout is **empty** (not asked), never `0`.
+Where the two layouts ask the same thing in different words, the answers share
+one column (the Source column below lists every wording feeding it).
+
 Starts with the [shared fact keys](#shared-fact-keys), then:
 
 | Column | dtype | Unit | Source | Meaning |
 |---|---|---|---|---|
 | `form_version` | factor | | derived | `v1` or `v2` — which survey form this row came from. |
 | `chlorine_residual_mg_l` | float | mg/L | chlorine-reading concept (v1 and v2 wordings) | Free chlorine residual read off the colour strip. v2 reworded the question as a colour match, but the answer scale is the same DPD chart in mg/L, and only one wording is ever present on a given encounter. |
-| `tablets_refilled_count` | int | tablets | tablets-refilled concept (v1 and v2 wordings) | Chlorine tablets added to the cartridge. |
+| `tablets_refilled_count` | int | tablets | `How many tablets are you adding?` (older layout, source `v1`) / `Number of tablets added` (newer layout, source `v2`); also the unused v1/v2 form wordings `How many tablets did you refill?` / `Number of tablets refilled` | Chlorine tablets added to the cartridge on this visit. Empty on a newer-layout survey that answered No to `can_refill_today`. |
 | `tablets_refilled_source` | factor | | derived | Which wording supplied the value: `v1`, `v2` or `both`. |
-| `ilc_damaged_parts_count` | int | parts | damaged-parts-count concept | Count of damaged or leaking parts on the in-line chlorinator. |
-| `device_has_damage` | bool01 | | v2 damage Yes/No concept | The v2 gate question before the parts count. Empty on v1 forms — use `ilc_any_damage`. |
+| `can_refill_today` | bool01 | | `Will you be able to fill the chlorine device with new chlorine tablets today?` | Newer-layout Yes/No gate before the refill questions. Empty on older-layout surveys. |
+| `no_refill_reasons_raw` | string | | `Reasons for not refilling chlorine tablet` | The selected reasons for not refilling, pipe-joined; asked only after a No to `can_refill_today`. One-hot `nrr_*` columns follow at the end of the table. |
+| `ilc_damaged_parts_count` | int | parts | damaged-parts-count concept | Count of damaged or leaking parts on the in-line chlorinator (older layout). |
+| `device_has_damage` | bool01 | | `Are any parts of the ILC device damaged or leaking?` (newer layout); also the v2 form wording `Are there any parts of the chlorine device which are damaged or leaking?` | Yes/No damage gate. Empty where the form asks the parts count instead — use `ilc_any_damage`. |
 | `ilc_any_damage` | bool01 | | derived | `1` if `ilc_damaged_parts_count` > 0 or `device_has_damage` is true. The version-independent damage flag. |
+| `can_run_pump_today` | bool01 | | `Will you be able to run the pump today?` | Newer-layout Yes/No gate. Empty on older-layout surveys, which ask the pump times instead. |
 | `pump_on_time_local` | time | HH:MM local | pump-on-time concept | Typical pump start time this week, as the operator reported it. |
 | `pump_on_minutes` | int | minutes | derived | `pump_on_time_local` as minutes since local midnight. |
 | `pump_off_time_local` | time | HH:MM local | pump-off-time concept | Typical pump stop time this week. |
@@ -242,9 +271,10 @@ Starts with the [shared fact keys](#shared-fact-keys), then:
 | `pump_runtime_hours` | float | hours | derived | Off − on, wrapping past midnight (+24 h if negative). |
 | `last_cartridge_refill_at` | datetime | UTC | last-refill-date concept | Operator-entered date of the last cartridge refill. |
 | `days_since_last_refill` | float | days | derived | `completed_at` − `last_cartridge_refill_at`. |
-| `cartridge_photo_url` | string(url) | URL | cartridge-photo concept | Private S3 URL; needs auth to open (presign via `GET /media/signedUrl`). |
-| `water_sample_photo_url` | string(url) | URL | water-sample-photo concept | Private S3 URL. |
-| `new_tablets_photo_url` | string(url) | URL | new-tablets-photo concept | Private S3 URL; v2 only. |
+| `cartridge_photo_url` | string(url) | URL | `Please follow these steps: 1. Take out the cartridge and open the lid 2. Take a clear picture of the cartridge from the above` (newer layout); also the v1 form's cartridge-photo wording | Photo of the cartridge from above. Private S3 URL; needs auth to open (presign via `GET /media/signedUrl`). |
+| `old_tablets_photo_url` | string(url) | URL | `Please follow these steps: 1. Open the device 2. Remove the old chlorine tablets 3. Place the old chlorine tablets on a piece of paper 4.Take a clear photo of the old chlorine tablets` | Photo of the old tablets laid out on paper (older layout). Private S3 URL. Kept apart from `cartridge_photo_url`: it is a different picture (tablets out of the device, not the cartridge). |
+| `water_sample_photo_url` | string(url) | URL | `Chlorine Test Instructions` (live form); also the v1 form's water-sample wording | Photo of the chlorine colour test. Despite its name, the live concept is the photo question of the chlorine-test step: every survey answers it with its own photo. Private S3 URL. |
+| `new_tablets_photo_url` | string(url) | URL | `Steps to add chlorine tablets` (newer layout); also the v2 form's new-tablets wording | Photo of the newly added tablets in the cartridge; asked only when tablets were added. Private S3 URL. |
 | `damaged_part_photo_urls` | string(url list) | URL(s) | damaged-part-photo concept | Pipe-joined private S3 URLs. |
 | `damaged_part_photo_count` | int | count | derived | Number of damaged-part photos uploaded. |
 | `scheduled_date` | date | local | `Encounter.Earliest scheduled date` | Local calendar date the visit window opens. |
@@ -260,6 +290,21 @@ Starts with the [shared fact keys](#shared-fact-keys), then:
 | `pump_runtime_implausible_flag` | bool01 | | derived | `1` if `pump_runtime_hours` ≤ 0 or > 20. |
 | `refill_in_future_flag` | bool01 | | derived | `1` if the reported refill is after the submission time. |
 | `chlorine_in_target` | bool01 | | derived, optional | Only present when the run passed `--chlorine-band LOW,HIGH`. `1` if the residual falls inside that band. No health threshold is baked in by default. |
+
+### One-hot indicator columns
+
+As in `fact_grievance` (same curated map, same `--no-onehot` switch, same
+handling of answers outside the map), each answer of the
+`Reasons for not refilling chlorine tablet` multi-select gets a `bool01`
+column prefixed `nrr_`, appended after every column above. Answers seen so far:
+
+| Column | Answer |
+|---|---|
+| `nrr_old_tablets_not_dissolved` | The old tablets had not sufficiently dissolved. |
+
+Unlike the grievance indicators, these are `1`/`0` only on surveys that asked
+the question (`no_refill_reasons_raw` non-empty) and **empty** on the rest,
+because the question follows only a No to `can_refill_today`.
 
 ---
 
@@ -314,6 +359,26 @@ depend on the data, the full indicator list for a given run is in that run's
 
 ---
 
+## `fact_payment_issue`
+
+**Grain: one row per completed `Raise payment Issue` form**, the form an
+operator uses to report a payment problem with a specific survey. The
+grievance form's `Survey Grievance` multi-select also covers payment problems,
+but this form asks different questions, so it has its own table rather than
+being forced into `fact_grievance`'s columns. Starts with the
+[shared fact keys](#shared-fact-keys), then:
+
+| Column | dtype | Unit | Source | Meaning |
+|---|---|---|---|---|
+| `payment_issue` | factor | | `What payment issue are you facing?` | The payment problem, the form's coded answer verbatim. |
+| `grievance_target_encounter_id` | string(uuid) | | `Select the survey for which this grievance is raised` | FK to the survey encounter the issue is about. The same question and column as in `fact_grievance`. |
+| `grievance_target_found` | bool01 | | derived | `1` if that target encounter is present in this export. |
+| `payment_issue_details` | string | | `Please provide additional details` | Free text. Optional on the form. |
+| `payment_issue_photo_urls` | string(url list) | URL(s) | `Photos supporting your issue` | Pipe-joined private S3 URLs. |
+| `payment_issue_photo_count` | int | count | derived | Number of supporting photos uploaded. |
+
+---
+
 ## `operators`
 
 **Grain: one row per submitting user**, derived entirely from
@@ -332,6 +397,7 @@ aggregates too.
 | `n_surveys` | int | count | derived | Self-report surveys submitted. |
 | `n_grievances` | int | count | derived | Grievance forms submitted. |
 | `n_payment_rates` | int | count | derived | Payment-rate forms submitted. |
+| `n_payment_issues` | int | count | derived | Raise-payment-issue forms submitted. Before this column existed these were counted in `n_other`. |
 | `n_other` | int | count | derived | Submissions of encounter types not mapped to a fact table. |
 | `distinct_subjects` | int | count | derived | Distinct pumps this operator submitted for. |
 | `first_submission_at` | datetime | UTC | derived | Earliest submission. |
@@ -373,9 +439,13 @@ this table describes only its observable result.
 **Reference time.** Every "as of" column is evaluated at the snapshot's pull
 time (`_manifest.json` `source.pulled_at`), converted to the run timezone for
 dates — never the wall clock — so rebuilding from the same raw snapshot gives
-the same table. If `pulled_at` is missing, the as-of columns, `n_surveys_missed`,
-`days_since_last_completed` and every `next_due_status` other than `none` are
-empty and a warning is written.
+the same table. A merged raw file (several pulls folded into one, whose `meta`
+has `first_pulled_at` / `last_merged_at` instead of `pulled_at`) is evaluated
+at `last_merged_at`, and `_quality_report.md` says so under Notes. The value
+used is recorded in the manifest as `source.as_of_at`, and the meta key it came
+from as `source.as_of_source` (`pulled_at` or `last_merged_at`). If neither is
+present, the as-of columns, `n_surveys_missed`, `days_since_last_completed` and
+every `next_due_status` other than `none` are empty and a warning is written.
 
 **Overdue rule** (shared by `n_surveys_missed`, `next_due_status` and
 `days_overdue`, and consistent with `encounters.is_on_time`): a planned survey is
@@ -397,7 +467,7 @@ Rows are sorted by `state`, `district`, `village`, `subject_name`, `subject_id`.
 | `district` | factor | | `location.District` | Denormalised for grouping. |
 | `state` | factor | | `location.State` | Denormalised for grouping. |
 | `registration_date` | date | local | `Subject.Registration date` | Local calendar date the pump was registered. |
-| `as_of_at` | datetime | UTC | `meta.pulled_at` | Reference moment for the status columns: when the snapshot was pulled. Same value on every row. |
+| `as_of_at` | datetime | UTC | `meta.pulled_at` (fallback `meta.last_merged_at`) | Reference moment for the status columns: when the snapshot was pulled (or last merged). Same value on every row. |
 | `as_of_date` | date | local | derived | Local calendar date of `as_of_at`. |
 | `n_surveys_scheduled` | int | count | derived | Survey encounters on this pump, any status. Every survey is a scheduled visit, so this is the length of the pump's chain. Equals `n_surveys_completed + n_surveys_cancelled + n_open_planned`. |
 | `n_surveys_completed` | int | count | derived | Survey encounters with `status = completed`. |
@@ -431,13 +501,13 @@ Rows are sorted by `state`, `district`, `village`, `subject_name`, `subject_id`.
 
 ## Sidecar files
 
-Written alongside the eight tables in the same output directory.
+Written alongside the nine tables in the same output directory.
 
 | File | Grain | What it is |
 |---|---|---|
 | `data_dictionary.csv` | 1 row per column of every table | `table, column, dtype, unit, source_concept, description, example`. **The authoritative dictionary for that run**, including every indicator column actually emitted. Its `example` column holds real values, so it stays in Box. |
-| `_manifest.json` | — | Run metadata: when the pull happened, server, API version, options used (timezone, `include_planned`, one-hot, grace days) and per-table row counts. The record of which pull and which options produced the outputs. |
-| `_quality_report.md` | — | Data-quality summary: unmapped concepts, unmapped coded answers, orphan grievance targets, duplicate ids, and the `*_flag` counts. Read this before modelling. |
+| `_manifest.json` | — | Run metadata: when the pull happened, server, API version, options used (timezone, `include_planned`, one-hot, grace days), the pump-schedule reference time (`source.as_of_at`, `source.as_of_source`) and per-table row counts. The record of which pull and which options produced the outputs. |
+| `_quality_report.md` | — | Data-quality summary: unmapped concepts, unmapped coded answers, encounter types with no fact table, orphan grievance and payment-issue targets, duplicate ids, the `*_flag` counts, warnings, and notes on the input (a merged raw file, a raw file without approval statuses). Read this before modelling. |
 | `_voided/subjects_voided.csv` | 1 row per voided subject | Tombstoned subjects, same columns as `subjects`, with `voided = 1`. Only written when there are any. |
 | `_voided/encounters_voided.csv` | 1 row per voided encounter | Tombstoned encounters, same columns as `encounters`. Only written when there are any. |
 | `encounters_wide.csv` | 1 row per encounter | Optional convenience export (`--big-table`): every concept as a column, sparse across form types. Derived from the tables above, never the source of truth. |
