@@ -16,7 +16,7 @@ dispatches to one of the command-line programs.
 Everything after the sub-command is passed straight through, so the underlying
 programs' own `--help` and options work unchanged:
 
-    python3 Main.py tables --save-raw 1-data/12-avni/120-raw/labelling-app-pull_<UTC>.json
+    python3 Main.py tables --subject-type Pump
     python3 Main.py media  --dry-run
     python3 Main.py box    --dry-run
     python3 Main.py review --village "Village A" --village "Village B"
@@ -24,7 +24,7 @@ programs' own `--help` and options work unchanged:
 Where things live (Box `12-avni/` and its local mirror `1-data/12-avni/`; the
 folder names are in 2-code/20-programs/avni_pipeline/layout.py):
 
-    120-raw/labelling-app-pull_<UTC>.json   raw snapshots (tables --save-raw; box archives them)
+    120-raw/labelling-app-pull_<UTC>.json   raw pulls, approvals included (tables; box archives them)
     120-raw/media/            field photos (media, tables --fetch-media)
     120-raw/labelling-app-reviews/          photo labels (review)
     123-clean/                tables, labelling-app-report.html, labelling-app-review_logs/ (tables, logs)

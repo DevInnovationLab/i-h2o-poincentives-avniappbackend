@@ -17,7 +17,7 @@ Three input sources, same downstream code for all of them:
 
     api        live pull via avni_auth.AvniClient (needs AVNI_AUTH_TOKEN, or
                AVNI_USERNAME/AVNI_PASSWORD + boto3 for Cognito login)
-    raw        replay a JSON snapshot written earlier with --save-raw
+    raw        replay a saved snapshot (default: the newest labelling-app-pull_*.json)
     csv        skip the data build entirely and just re-render the HTML report
                from an existing output directory
 
@@ -31,15 +31,20 @@ is resolved from this file's location, not from the working directory.
     export AVNI_AUTH_TOKEN="<cognito id token>"        # or AVNI_USERNAME/AVNI_PASSWORD
     python3 2-code/21-wrangling/21-12-avni/avni_to_tables.py --subject-type Pump
 
-    # snapshot a pull, then rebuild tables from it without hitting the API again
-    python3 2-code/21-wrangling/21-12-avni/avni_to_tables.py --save-raw 1-data/12-avni/120-raw/labelling-app-pull_<UTC>.json
-    python3 2-code/21-wrangling/21-12-avni/avni_to_tables.py --source raw --input 1-data/12-avni/120-raw/labelling-app-pull_<UTC>.json
+    # every live pull is saved, approvals included, as
+    # 120-raw/labelling-app-pull_<UTC>.json; rebuild from it without the API:
+    python3 2-code/21-wrangling/21-12-avni/avni_to_tables.py --source raw
 
     # just rebuild the HTML from CSVs that already exist
     python3 2-code/21-wrangling/21-12-avni/avni_to_tables.py --source csv --input 1-data/12-avni/123-clean
 
     # any of the above, plus localise the field photos into 120-raw/media/
     python3 2-code/21-wrangling/21-12-avni/avni_to_tables.py --fetch-media
+
+Every api or raw run also builds the review logs (submission / follow-up /
+approval, the same as Main.py logs) from the pull's Avni approvals into
+<out>/labelling-app-review_logs/, so Main.py box publishes them with the
+tables. --no-logs skips that; --no-save-raw skips saving a live pull.
 
 Options worth knowing: --include-planned (keep scheduled-only encounters in the
 fact tables), --no-onehot (pipe-delimited multi-selects only), --big-table
@@ -54,6 +59,7 @@ at the end).
 """
 
 import argparse
+import datetime
 import os
 import sys
 
@@ -93,7 +99,13 @@ def parse_args(argv=None):
     p.add_argument("--since", default=None,
                    help="incremental cursor, e.g. 2026-01-01T00:00:00.000Z (api only)")
     p.add_argument("--save-raw", default=None,
-                   help="also write the raw API payloads to this JSON file (api only)")
+                   help="where to save the raw API payloads, approvals included (api "
+                        "only; default: labelling-app-pull_<UTC>.json in the 120-raw "
+                        "next to --out)")
+    p.add_argument("--no-save-raw", dest="keep_raw", action="store_false",
+                   help="do not save the raw pull (api only)")
+    p.add_argument("--no-logs", dest="want_logs", action="store_false",
+                   help="skip the review logs built from the Avni approvals")
     p.add_argument("--tz", default="Asia/Kolkata",
                    help="local timezone for calendar/derived features")
     p.add_argument("--grace-days", type=float, default=0.0,
@@ -144,10 +156,63 @@ def load_raw_dataset(args, log):
                  "See 4-documentation/40-data-sources/avni-api.md > Authentication: "
                  "a 500 is almost always the token (access-vs-id or wrong "
                  "environment); 401 means expired/missing.")
-    if args.save_raw:
-        pull.save_raw(raw, args.save_raw)
-        log(f"Wrote raw snapshot -> {args.save_raw}")
+    if args.keep_raw:
+        path = args.save_raw or default_raw_path(raw, args.out)
+        if os.path.exists(path) and not args.save_raw:
+            log(f"  ! {path} already exists; not overwriting it")
+        else:
+            pull.save_raw(raw, path)
+            log(f"Wrote raw snapshot -> {path}")
     return raw
+
+
+def default_raw_path(raw, out_dir):
+    """``labelling-app-pull_<UTC>.json`` in the 120-raw next to ``out_dir``.
+
+    Named by ``meta.pulled_at`` (when the data was read), so the snapshot, the
+    tables' manifest and Main.py box all agree on which pull this is.
+    """
+    pulled = (raw.get("meta") or {}).get("pulled_at")
+    try:
+        when = datetime.datetime.fromisoformat(str(pulled).replace("Z", "+00:00"))
+        if when.tzinfo is None:
+            when = when.replace(tzinfo=datetime.timezone.utc)
+    except ValueError:
+        when = datetime.datetime.now(datetime.timezone.utc)
+    stamp = when.astimezone(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    return os.path.join(layout.raw_next_to(out_dir), layout.pull_file(stamp))
+
+
+def review_logs_step(raw, out_dir, log):
+    """Build the review logs from the pull's Avni approvals, into the tables folder.
+
+    The same output as ``Main.py logs``, written to ``<out>/labelling-app-review_logs/``
+    so that ``Main.py box`` publishes it with the tables. Never aborts the run:
+    the tables are already on disk.
+    """
+    from avni_pipeline import review_logs
+    if "approval_statuses" not in raw:
+        log("  ! this snapshot has no Avni approvals; review logs not built")
+        return
+    error = (raw.get("meta") or {}).get("approvals_error")
+    if error:
+        log(f"  ! the approvals pull failed ({error}); review logs not built. "
+            "The token needs the approve privilege.")
+        return
+    try:
+        as_of, subs, follows, approvals, notes = review_logs.build_logs(
+            out_dir, raw["approval_statuses"])
+        paths = review_logs.write_logs(os.path.join(out_dir, layout.LOGS_DIR),
+                                       as_of, subs, follows, approvals)
+    except Exception as err:                   # noqa: BLE001 - tables are written
+        log(f"  ! review logs not built ({type(err).__name__}: {err}); "
+            "retry with: python3 Main.py logs")
+        return
+    log(f"\nReview logs from {len(raw['approval_statuses'])} Avni approval record(s):")
+    for path, n in zip(paths, (len(subs), len(follows), len(approvals))):
+        log(f"    {n:>6}  {path}")
+    for note in notes:
+        log(f"  ! {note}")
 
 
 def fetch_media_step(args, out_dir, report_path, log):
@@ -244,6 +309,8 @@ def main(argv=None):
         for name, count in tables.row_counts().items():
             if count or not name.endswith("_voided"):
                 log(f"    {count:>6}  {name}")
+        if args.want_logs:
+            review_logs_step(raw, out_dir, log)
 
     report_path = args.report or os.path.join(out_dir, layout.REPORT)
     if args.want_report:

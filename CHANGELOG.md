@@ -8,6 +8,22 @@ names, logins, free text or tokens (see `AGENTS.md > Data privacy`).
 
 ---
 
+## 2026-12-28: `Main.py tables` keeps the pull and builds the review logs
+
+- A live `Main.py tables` run now always saves its raw pull, Avni approvals
+  included, as `120-raw/labelling-app-pull_<UTC>.json` next to `--out`. It never
+  overwrites an existing file. `--save-raw PATH` still picks another path, and
+  `--no-save-raw` turns saving off.
+- Every `tables` run (api or raw) also builds the review logs from the pull's
+  approvals into `123-clean/labelling-app-review_logs/`, the same output as
+  `Main.py logs`. `--no-logs` skips this step. If it fails, it warns without
+  stopping the run.
+- So `tables` → `box` now publishes the approvals (the pull and the logs) with
+  the tables. `Main.py logs` remains for rebuilding the logs alone, without a
+  token.
+
+---
+
 ## 2026-12-08: new Box layout, `labelling-app-` prefix, photo labels
 
 Branch `add-review-app-and-pump-schedule`.

@@ -50,8 +50,9 @@ README's quick start shows this form) -- but then you are responsible for
 exporting the environment yourself.
 
 ```bash
-# pull -> tidy CSV tables + the HTML report (into 1-data/12-avni/123-clean/)
-python3 Main.py tables --subject-type Pump --save-raw 1-data/12-avni/120-raw/labelling-app-pull_<UTC>.json
+# pull -> tidy CSV tables, the HTML report and the review logs (into
+# 1-data/12-avni/123-clean/), keeping the raw pull in 1-data/12-avni/120-raw/
+python3 Main.py tables --subject-type Pump
 
 # localise the field photos (into 1-data/12-avni/120-raw/media/) so the report
 # renders without credentials
