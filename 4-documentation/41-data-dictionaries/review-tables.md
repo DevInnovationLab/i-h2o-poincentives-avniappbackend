@@ -60,11 +60,12 @@ approval workflow; old files are kept under `120-raw/labelling-app-reviews/archi
 
 ## Review logs exported from Avni approvals
 
-Reviewers approve and reject surveys in the Avni app.
-`python3 Main.py logs [--village V ...]` turns those decisions into the team's
-logs (`avni_pipeline/review_logs.py`). It reads the clean tables plus the
-`approval_statuses` list in a raw snapshot, which `Main.py tables` has saved
-since approvals were added to the pull. It writes
+Reviewers approve and reject surveys in the Avni app. Every `Main.py tables`
+run (api or raw) turns those decisions into the team's logs
+(`avni_pipeline/review_logs.py`), and `Main.py box` publishes them with the
+tables. `python3 Main.py logs [--village V ...]` rebuilds them alone from the
+newest saved pull, without a token. Both read the clean tables plus the
+`approval_statuses` list in the raw pull, and write
 `123-clean/labelling-app-review_logs/<name>_<as-of YYYYMMDD>.csv`, which is derived data and
 is rebuilt from Avni on each run. The files do not go in `120-raw/labelling-app-reviews/`.
 

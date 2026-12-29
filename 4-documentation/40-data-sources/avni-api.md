@@ -478,9 +478,11 @@ python3 2-code/21-wrangling/21-12-avni/avni_to_tables.py --source csv           
 python3 2-code/21-wrangling/21-12-avni/avni_to_tables.py --fetch-media                    # + localise the photos
 ```
 
-Narrow with `--subject-type` to speed a pull up. Add `--save-raw` to keep the
-snapshot the run was built from — that snapshot is the only reproducible record
-of a pull, since the API only ever shows "now".
+Narrow with `--subject-type` to speed a pull up. A live run keeps the snapshot
+it was built from, approvals included, as `120-raw/labelling-app-pull_<UTC>.json`
+(`--no-save-raw` to skip it) — that snapshot is the only reproducible record of
+a pull, since the API only ever shows "now". It also builds the review logs
+from the approvals (`--no-logs` to skip them).
 
 `--fetch-media` downloads the field photos into `--media` (default the
 `120-raw/media/` next to `--out`) and points the

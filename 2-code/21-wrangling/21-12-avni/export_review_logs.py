@@ -7,14 +7,15 @@ submission log (one row per pump per cycle, with the Avni approval status), a
 follow-up log (missed cycles, rejected surveys, grievance and payment-issue
 forms) and the full approval history. See avni_pipeline/review_logs.py.
 
-Needs a clean-tables directory and a raw snapshot pulled with approvals (any
-``Main.py tables --save-raw`` run since approvals were added to the pull). It
-reads only local files and never talks to Avni or Box.
+``Main.py tables`` already builds these logs on every run; this rebuilds them
+alone, e.g. for some villages only. Needs a clean-tables directory and a raw
+snapshot pulled with approvals (every live ``Main.py tables`` run saves one).
+It reads only local files and never talks to Avni or Box.
 
 USAGE
 -----
-    # 1. pull (tables + raw snapshot with approvals), into the local mirror
-    python3 Main.py tables --save-raw 1-data/12-avni/120-raw/labelling-app-pull_<UTC>.json
+    # 1. pull (tables, logs, and the raw snapshot with approvals), into the local mirror
+    python3 Main.py tables
 
     # 2. export the logs (defaults: local 123-clean/, newest labelling-app-pull_*.json in the
     #    120-raw/ next to it -- never the R pipeline's avni_raw.json)
@@ -60,7 +61,7 @@ def main(argv=None):
     raw = pull.load_raw(raw_path)
     if "approval_statuses" not in raw:
         sys.exit(f"{raw_path} predates approval pulls (no approval_statuses). "
-                 "Pull again with: python3 Main.py tables --save-raw <path>")
+                 "Pull again with: python3 Main.py tables")
     if (raw.get("meta") or {}).get("approvals_error"):
         sys.exit(f"{raw_path}: the approvals pull failed "
                  f"({raw['meta']['approvals_error']}); the token needs the approve privilege.")

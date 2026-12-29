@@ -38,17 +38,14 @@ If it says expired or not a JWT, ask for a fresh token.
 ## 2. Pull from Avni and export the review logs
 
 ```bash
-STAMP=$(date -u +%Y%m%dT%H%M%SZ)
-AVNI_AUTH_TOKEN='<token>' python3 Main.py tables \
-    --out 1-data/12-avni/123-clean/ \
-    --save-raw 1-data/12-avni/120-raw/labelling-app-pull_${STAMP}.json
-python3 Main.py logs
+AVNI_AUTH_TOKEN='<token>' python3 Main.py tables --out 1-data/12-avni/123-clean/
 ```
 
-- `tables` rewrites `123-clean/` and saves the raw snapshot with approvals.
-  `logs` needs no token. It reads the newest `120-raw/labelling-app-pull_*.json` and writes
+- `tables` rewrites `123-clean/`, saves the raw pull with approvals as
+  `120-raw/labelling-app-pull_<UTC>.json`, and writes
   `123-clean/labelling-app-review_logs/{submission,followup,approval}_log_<as-of>.csv`.
-- If `logs` reports `approvals_error`, the token's user lacks the approve
+  (`python3 Main.py logs` rebuilds the logs alone from that pull, without a token.)
+- If `tables` says the approvals pull failed, the token's user lacks the approve
   privilege. Tell the user; don't retry with a different account on your own.
 - A 401 means the token expired or is malformed. A 500 usually means it is the
   wrong kind of token (access instead of id) or was minted for another

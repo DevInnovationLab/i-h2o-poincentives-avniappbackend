@@ -513,4 +513,4 @@ Written alongside the nine tables in the same output directory.
 | `labelling-app-encounters_wide.csv` | 1 row per encounter | Optional convenience export (`--big-table`): every concept as a column, sparse across form types. Derived from the tables above, never the source of truth. |
 | `labelling-app-report.html` | — | Self-contained interactive report over the same tables; no CDN, no external assets. |
 | `media/` | — | Field photos downloaded by `--fetch-media` / `fetch_media.py`, plus `_media_manifest.csv` mapping each S3 URL to its local copy, byte size and sha256. |
-| `labelling-app-pull_<UTC>.json` | — | The raw API snapshot a run was built from, when `--save-raw` was used. Lives in `120-raw/`, append-only (not in the tables folder). |
+| `labelling-app-pull_<UTC>.json` | — | The raw API snapshot a live run was built from, approvals included (saved unless `--no-save-raw`). Lives in `120-raw/`, append-only (not in the tables folder). |

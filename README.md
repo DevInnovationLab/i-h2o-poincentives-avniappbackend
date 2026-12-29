@@ -28,27 +28,30 @@ Main.py                  entry point: wraps the scripts in 2-code/
 export AVNI_SERVER="https://app.avniproject.org"
 export AVNI_AUTH_TOKEN="<cognito id token>"
 
-# 2. pull -> CSV tables + HTML report in 1-data/12-avni/123-clean/, keeping
-#    the raw snapshot it was built from
-python3 Main.py tables --subject-type Pump \
-    --save-raw 1-data/12-avni/120-raw/pull_$(date -u +%Y%m%dT%H%M%SZ).json
+# 2. pull -> CSV tables, HTML report and the review logs (from the Avni
+#    approvals) in 1-data/12-avni/123-clean/; the raw pull, approvals
+#    included, is kept as 1-data/12-avni/120-raw/labelling-app-pull_<UTC>.json
+python3 Main.py tables --subject-type Pump
 
 # 3. download the field photos into 1-data/12-avni/120-raw/media/ and repoint
 #    the report at them
 python3 Main.py media
 
-# 4. publish to Box (always --dry-run first)
+# 4. publish to Box: tables, report, review logs, the raw pull and new photos
+#    (always --dry-run first)
 python3 Main.py box --dry-run
 python3 Main.py box
 ```
 
 ## Reviewing submissions and labelling photos
 
-Approving and rejecting happen **in the Avni app**. To download those decisions
-as the team's submission, follow-up and approval logs:
+Approving and rejecting happen **in the Avni app**. Every `Main.py tables` run
+pulls those decisions and turns them into the team's submission, follow-up and
+approval logs in `123-clean/labelling-app-review_logs/`, which `Main.py box`
+publishes with the tables. To rebuild the logs alone from the newest saved pull
+(no token needed), or for some villages only:
 
 ```bash
-python3 Main.py tables --save-raw 1-data/12-avni/120-raw/labelling-app-pull_<UTC>.json
 python3 Main.py logs [--village "Village A"]     # -> 123-clean/labelling-app-review_logs/
 ```
 
